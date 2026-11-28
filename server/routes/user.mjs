@@ -22,7 +22,8 @@ import {
   teamOverview,
   walletSummary,
 } from '../engine.mjs';
-import { all, get, run } from '../db.mjs';
+import { bonusStatus, claimDailyBonus } from '../bonus.mjs';
+import { all, get, insert, run } from '../db.mjs';
 
 const router = express.Router();
 router.use(requireAuth);
@@ -138,6 +139,38 @@ router.post('/notifications/:id/read', (req, res) => {
 router.post('/notifications/read-all', (req, res) => {
   run('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', [new Date().toISOString(), req.user.id]);
   res.json({ ok: true });
+});
+
+router.get('/bonus', (req, res) => {
+  accrueEarnings(req.user.id);
+  res.json(bonusStatus(req.user.id));
+});
+
+router.post('/bonus/claim', (req, res) => {
+  res.status(201).json(claimDailyBonus(req.user.id));
+});
+
+router.post('/support', (req, res) => {
+  const subject = String(req.body?.subject || '').trim();
+  const message = String(req.body?.message || '').trim();
+  if (subject.length < 3) throw new ApiError(400, 'Précisez le sujet de votre demande.', 'INVALID_SUBJECT');
+  if (message.length < 10) throw new ApiError(400, 'Votre message doit contenir au moins 10 caractères.', 'INVALID_MESSAGE');
+  if (message.length > 1200) throw new ApiError(400, 'Message trop long (1200 caractères maximum).', 'INVALID_MESSAGE');
+
+  const admins = all("SELECT id FROM users WHERE role = 'admin'");
+  const stamp = new Date().toISOString();
+  for (const admin of admins) {
+    insert('INSERT INTO notifications (user_id, title, body, kind, created_at) VALUES (?, ?, ?, ?, ?)', [
+      admin.id,
+      `Service client — ${subject}`,
+      `${req.user.full_name} (${req.user.public_id}) : ${message}`,
+      'support',
+      stamp,
+    ]);
+  }
+  logActivity(req.user.id, 'support', 'Message au service client', subject, 0);
+  notify(req.user.id, 'Message transmis', 'Le service client a reçu votre demande.', 'info');
+  res.status(201).json({ ok: true, message: 'Votre demande a été transmise au service client.' });
 });
 
 router.patch('/me/profile', (req, res) => {
