@@ -249,7 +249,7 @@ export default function Admin() {
   if (user?.role !== 'admin') {
     return (
       <div className="stack">
-        <Notice tone="warn">Accès réservé aux administrateurs autorisés.</Notice>
+        <Notice tone="warning">Accès réservé aux administrateurs autorisés.</Notice>
       </div>
     );
   }

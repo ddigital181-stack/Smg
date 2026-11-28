@@ -227,7 +227,7 @@ export function PayoutAccountPage() {
             ) : (
               <Empty icon={<IdCard size={20} />} title="Aucun compte" text="Renseignez vos coordonnées pour pouvoir retirer." />
             )}
-            <Notice tone="warn">
+            <Notice tone="warning">
               Un même numéro de portefeuille ne peut pas être associé à deux comptes utilisateurs. Le serveur vérifie ce point à
               l'enregistrement.
             </Notice>
