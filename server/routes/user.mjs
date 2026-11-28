@@ -43,8 +43,27 @@ router.get('/machines/mine', (req, res) => {
 
 router.post('/machines/:id/purchase', (req, res) => {
   const idempotencyKey = req.headers['idempotency-key'] || (req.body || {}).idempotencyKey;
-  const result = purchaseMachine(req.user.id, Number(req.params.id), idempotencyKey);
-  res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
+  const machineId = Number(req.params.id);
+  const result = purchaseMachine(req.user.id, machineId, idempotencyKey);
+  const catalog = get('SELECT id, code, name, price, daily_income, cycle_days FROM machines WHERE id = ?', [machineId]);
+  const owned = result.machineInstanceId
+    ? listUserMachines(req.user.id).find((machine) => machine.id === result.machineInstanceId) || null
+    : null;
+  res.status(201).json({
+    ...result,
+    machine: owned || (catalog
+      ? {
+          id: result.machineInstanceId || 0,
+          code: catalog.code,
+          name: catalog.name,
+          pricePaid: catalog.price,
+          dailyIncome: catalog.daily_income,
+          cycleDays: catalog.cycle_days,
+          status: 'active',
+        }
+      : null),
+    wallet: walletSummary(req.user.id),
+  });
 });
 
 router.get('/activities', (req, res) => {

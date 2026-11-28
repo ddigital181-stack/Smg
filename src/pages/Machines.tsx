@@ -71,11 +71,11 @@ export default function Machines() {
     if (!selected) return;
     setBusy(true);
     try {
-      const result = await api.post<{ machine: UserMachine; wallet: WalletType }>(
+      const result = await api.post<{ machine?: UserMachine | null; wallet: WalletType }>(
         `/api/machines/${selected.id}/purchase`,
         { idempotencyKey },
       );
-      push(`Machine ${result.machine.name} activée.`, 'success');
+      push(`Machine ${result.machine?.name || selected.name} activée.`, 'success');
       setSelected(null);
       await load();
       await refresh();
