@@ -1,0 +1,341 @@
+import express from 'express';
+import { requireAdmin } from '../auth.mjs';
+import { ApiError, reviewDeposit, reviewWithdrawal } from '../engine.mjs';
+import { all, get, insert, run } from '../db.mjs';
+
+const router = express.Router();
+router.use(requireAdmin);
+
+router.get('/stats', (req, res) => {
+  const one = (sql, params = []) => Number(get(sql, params)?.v || 0);
+  res.json({
+    users: one('SELECT COUNT(*) AS v FROM users'),
+    activeUsers: one("SELECT COUNT(*) AS v FROM users WHERE is_blocked = 0 AND role = 'user'"),
+    blockedUsers: one('SELECT COUNT(*) AS v FROM users WHERE is_blocked = 1'),
+    balanceTotal: one('SELECT COALESCE(SUM(balance), 0) AS v FROM wallets'),
+    deposited: one('SELECT COALESCE(SUM(total_deposited), 0) AS v FROM wallets'),
+    withdrawn: one('SELECT COALESCE(SUM(total_withdrawn), 0) AS v FROM wallets'),
+    earnings: one('SELECT COALESCE(SUM(total_earnings), 0) AS v FROM wallets'),
+    machinesSold: one('SELECT COUNT(*) AS v FROM user_machines'),
+    activeMachines: one("SELECT COUNT(*) AS v FROM user_machines WHERE status = 'active'"),
+    pendingDeposits: one("SELECT COUNT(*) AS v FROM deposits WHERE status = 'pending'"),
+    pendingWithdrawals: one("SELECT COUNT(*) AS v FROM withdrawals WHERE status = 'pending'"),
+    transactions: one('SELECT COUNT(*) AS v FROM transactions'),
+    turnover: one("SELECT COALESCE(SUM(ABS(amount)), 0) AS v FROM transactions WHERE type = 'purchase'"),
+  });
+});
+
+router.get('/users', (req, res) => {
+  const search = String(req.query.search || '').trim();
+  const params = [];
+  let sql = `SELECT u.*, w.balance, w.total_deposited, w.total_withdrawn, w.total_earnings,
+      (SELECT COUNT(*) FROM teams t WHERE t.root_user_id = u.id) AS team_size
+    FROM users u LEFT JOIN wallets w ON w.user_id = u.id`;
+  if (search) {
+    sql += ' WHERE u.full_name LIKE ? OR u.phone LIKE ? OR u.public_id LIKE ?';
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+  }
+  sql += ' ORDER BY u.created_at DESC LIMIT 200';
+  const items = all(sql, params).map((row) => ({
+    id: row.id,
+    publicId: row.public_id,
+    fullName: row.full_name,
+    phone: row.phone,
+    email: row.email,
+    role: row.role,
+    vipLevel: row.vip_level,
+    isBlocked: Boolean(row.is_blocked),
+    totalInvested: row.total_invested,
+    teamSize: row.team_size,
+    balance: row.balance || 0,
+    totalDeposited: row.total_deposited || 0,
+    totalWithdrawn: row.total_withdrawn || 0,
+    totalEarnings: row.total_earnings || 0,
+    createdAt: row.created_at,
+  }));
+  res.json({ items });
+});
+
+router.patch('/users/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const user = get('SELECT * FROM users WHERE id = ?', [id]);
+  if (!user) throw new ApiError(404, 'Utilisateur introuvable.', 'NOT_FOUND');
+  const { isBlocked, vipLevel, role } = req.body || {};
+  if (typeof isBlocked === 'boolean') {
+    run('UPDATE users SET is_blocked = ? WHERE id = ?', [isBlocked ? 1 : 0, id]);
+    if (isBlocked) run('DELETE FROM sessions WHERE user_id = ?', [id]);
+  }
+  if (Number.isInteger(vipLevel) && vipLevel >= 0 && vipLevel <= 5) {
+    run('UPDATE users SET vip_level = ? WHERE id = ?', [vipLevel, id]);
+  }
+  if (role === 'admin' || role === 'user') {
+    if (user.id === req.user.id && role === 'user') throw new ApiError(400, 'Vous ne pouvez pas retirer votre propre rôle administrateur.', 'SELF_DEMOTE');
+    run('UPDATE users SET role = ? WHERE id = ?', [role, id]);
+  }
+  insert('INSERT INTO activities (user_id, category, title, description, amount, simulated, created_at) VALUES (?, ?, ?, ?, 0, 1, ?)', [
+    id,
+    'bonus',
+    'Compte mis à jour',
+    'Mise à jour effectuée par un administrateur',
+    new Date().toISOString(),
+  ]);
+  res.json({ ok: true });
+});
+
+router.post('/users/:id/balance', (req, res) => {
+  const id = Number(req.params.id);
+  const amount = Math.round(Number((req.body || {}).amount));
+  const note = String((req.body || {}).note || 'Ajustement administrateur').slice(0, 160);
+  if (!Number.isFinite(amount) || amount === 0) throw new ApiError(400, 'Montant invalide.', 'INVALID_AMOUNT');
+  const wallet = get('SELECT * FROM wallets WHERE user_id = ?', [id]);
+  if (!wallet) throw new ApiError(404, 'Portefeuille introuvable.', 'NOT_FOUND');
+  if (amount < 0 && wallet.balance + amount < 0) throw new ApiError(400, 'Le solde ne peut pas devenir négatif.', 'INSUFFICIENT_FUNDS');
+  const stamp = new Date().toISOString();
+  run('UPDATE wallets SET balance = balance + ?, updated_at = ? WHERE user_id = ?', [amount, stamp, id]);
+  insert(
+    `INSERT INTO transactions (user_id, type, amount, status, reference, description, simulated, created_at)
+     VALUES (?, 'adjustment', ?, 'completed', ?, ?, 1, ?)`,
+    [id, amount, `ADJ-${Date.now().toString(36).toUpperCase()}`, note, stamp],
+  );
+  insert('INSERT INTO notifications (user_id, title, body, kind, created_at) VALUES (?, ?, ?, ?, ?)', [
+    id,
+    'Ajustement de solde',
+    `${amount > 0 ? 'Crédit' : 'Débit'} de ${Math.abs(amount)} FCFA : ${note}`,
+    'info',
+    stamp,
+  ]);
+  res.json({ ok: true });
+});
+
+router.get('/machines', (req, res) => {
+  const items = all('SELECT * FROM machines ORDER BY sort_order ASC, price ASC').map((row) => ({
+    id: row.id,
+    code: row.code,
+    name: row.name,
+    tier: row.tier,
+    price: row.price,
+    dailyIncome: row.daily_income,
+    cycleDays: row.cycle_days,
+    totalReturn: row.total_return,
+    icon: row.icon,
+    accent: row.accent,
+    isActive: Boolean(row.is_active),
+    sold: Number(get('SELECT COUNT(*) AS n FROM user_machines WHERE machine_id = ?', [row.id]).n),
+  }));
+  res.json({ items });
+});
+
+router.post('/machines', (req, res) => {
+  const body = req.body || {};
+  const code = String(body.code || '').trim().toUpperCase();
+  const name = String(body.name || '').trim();
+  const price = Math.round(Number(body.price));
+  const dailyIncome = Math.round(Number(body.dailyIncome));
+  const cycleDays = Math.round(Number(body.cycleDays));
+  if (!/^[A-Z0-9]{1,8}$/.test(code)) throw new ApiError(400, 'Code machine invalide (ex. V7).', 'INVALID_CODE');
+  if (name.length < 3) throw new ApiError(400, 'Nom de machine requis.', 'INVALID_NAME');
+  if (!(price > 0) || !(dailyIncome > 0) || !(cycleDays > 0)) throw new ApiError(400, 'Prix, revenu et durée doivent être positifs.', 'INVALID_NUMBERS');
+  if (get('SELECT id FROM machines WHERE code = ?', [code])) throw new ApiError(409, 'Ce code machine existe déjà.', 'CODE_TAKEN');
+  const id = insert(
+    `INSERT INTO machines (code, name, tier, price, daily_income, cycle_days, total_return, icon, accent, is_active, sort_order, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+    [
+      code,
+      name,
+      Math.round(Number(body.tier) || 0),
+      price,
+      dailyIncome,
+      cycleDays,
+      dailyIncome * cycleDays,
+      String(body.icon || 'cpu'),
+      String(body.accent || '#00D9F5'),
+      99,
+      new Date().toISOString(),
+    ],
+  );
+  res.status(201).json({ id });
+});
+
+router.patch('/machines/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const machine = get('SELECT * FROM machines WHERE id = ?', [id]);
+  if (!machine) throw new ApiError(404, 'Machine introuvable.', 'NOT_FOUND');
+  const body = req.body || {};
+  const price = body.price !== undefined ? Math.round(Number(body.price)) : machine.price;
+  const dailyIncome = body.dailyIncome !== undefined ? Math.round(Number(body.dailyIncome)) : machine.daily_income;
+  const cycleDays = body.cycleDays !== undefined ? Math.round(Number(body.cycleDays)) : machine.cycle_days;
+  if (!(price > 0) || !(dailyIncome > 0) || !(cycleDays > 0)) throw new ApiError(400, 'Valeurs invalides.', 'INVALID_NUMBERS');
+  run(
+    'UPDATE machines SET name = ?, price = ?, daily_income = ?, cycle_days = ?, total_return = ?, is_active = ? WHERE id = ?',
+    [
+      body.name !== undefined ? String(body.name).trim() : machine.name,
+      price,
+      dailyIncome,
+      cycleDays,
+      dailyIncome * cycleDays,
+      body.isActive === undefined ? machine.is_active : body.isActive ? 1 : 0,
+      id,
+    ],
+  );
+  res.json({ ok: true });
+});
+
+router.get('/deposits', (req, res) => {
+  const status = String(req.query.status || '');
+  const params = [];
+  let sql = `SELECT d.*, u.full_name, u.public_id FROM deposits d JOIN users u ON u.id = d.user_id`;
+  if (status && status !== 'all') {
+    sql += ' WHERE d.status = ?';
+    params.push(status);
+  }
+  sql += ' ORDER BY d.created_at DESC LIMIT 200';
+  res.json({
+    items: all(sql, params).map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      userName: row.full_name,
+      publicId: row.public_id,
+      amount: row.amount,
+      method: row.method,
+      phone: row.phone,
+      status: row.status,
+      reference: row.reference,
+      note: row.note,
+      createdAt: row.created_at,
+      reviewedAt: row.reviewed_at,
+    })),
+  });
+});
+
+router.post('/deposits/:id/review', (req, res) => {
+  const action = (req.body || {}).action === 'reject' ? 'reject' : 'approve';
+  const result = reviewDeposit(req.user.id, Number(req.params.id), action, (req.body || {}).note);
+  res.json(result);
+});
+
+router.get('/withdrawals', (req, res) => {
+  const status = String(req.query.status || '');
+  const params = [];
+  let sql = `SELECT w.*, u.full_name, u.public_id, u.phone AS user_phone FROM withdrawals w JOIN users u ON u.id = w.user_id`;
+  if (status && status !== 'all') {
+    sql += ' WHERE w.status = ?';
+    params.push(status);
+  }
+  sql += ' ORDER BY w.created_at DESC LIMIT 200';
+  res.json({
+    items: all(sql, params).map((row) => ({
+      id: row.id,
+      userId: row.user_id,
+      userName: row.full_name,
+      publicId: row.public_id,
+      userPhone: row.user_phone,
+      amount: row.amount,
+      holderName: row.holder_name,
+      method: row.method,
+      accountNumber: row.account_number,
+      phone: row.phone,
+      status: row.status,
+      reference: row.reference,
+      note: row.note,
+      createdAt: row.created_at,
+      reviewedAt: row.reviewed_at,
+    })),
+  });
+});
+
+router.post('/withdrawals/:id/review', (req, res) => {
+  const action = (req.body || {}).action === 'reject' ? 'reject' : 'approve';
+  const result = reviewWithdrawal(req.user.id, Number(req.params.id), action, (req.body || {}).note);
+  res.json(result);
+});
+
+router.get('/transactions', (req, res) => {
+  const type = String(req.query.type || 'all');
+  const search = String(req.query.search || '').trim();
+  const params = [];
+  let sql = 'SELECT t.*, u.full_name, u.public_id FROM transactions t JOIN users u ON u.id = t.user_id WHERE 1 = 1';
+  if (type !== 'all') {
+    sql += ' AND t.type = ?';
+    params.push(type);
+  }
+  if (search) {
+    sql += ' AND (u.full_name LIKE ? OR u.public_id LIKE ? OR t.reference LIKE ?)';
+    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+  }
+  sql += ' ORDER BY t.created_at DESC LIMIT 300';
+  res.json({
+    items: all(sql, params).map((row) => ({
+      id: row.id,
+      userName: row.full_name,
+      publicId: row.public_id,
+      type: row.type,
+      amount: row.amount,
+      status: row.status,
+      reference: row.reference,
+      description: row.description,
+      simulated: Boolean(row.simulated),
+      createdAt: row.created_at,
+    })),
+  });
+});
+
+router.get('/referrals', (req, res) => {
+  const items = all(
+    `SELECT r.level, r.rate, r.created_at, a.full_name AS referrer, a.public_id AS referrer_id, b.full_name AS referee, b.public_id AS referee_id
+     FROM referrals r JOIN users a ON a.id = r.referrer_id JOIN users b ON b.id = r.referee_id
+     ORDER BY r.created_at DESC LIMIT 200`,
+  ).map((row) => ({
+    level: row.level,
+    rate: Math.round(row.rate * 100),
+    referrer: row.referrer,
+    referrerPublicId: row.referrer_id,
+    referee: row.referee,
+    refereePublicId: row.referee_id,
+    createdAt: row.created_at,
+  }));
+  res.json({ items });
+});
+
+router.get('/notifications', (req, res) => {
+  const items = all(
+    'SELECT n.*, u.full_name, u.public_id FROM notifications n LEFT JOIN users u ON u.id = n.user_id ORDER BY n.created_at DESC LIMIT 120',
+  ).map((row) => ({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    kind: row.kind,
+    target: row.user_id ? `${row.full_name} (${row.public_id})` : 'Tous les utilisateurs',
+    createdAt: row.created_at,
+  }));
+  res.json({ items });
+});
+
+router.post('/notifications', (req, res) => {
+  const body = req.body || {};
+  const title = String(body.title || '').trim();
+  const message = String(body.body || '').trim();
+  if (title.length < 3) throw new ApiError(400, 'Titre requis (3 caractères minimum).', 'INVALID_TITLE');
+  if (message.length < 3) throw new ApiError(400, 'Message requis (3 caractères minimum).', 'INVALID_BODY');
+  const stamp = new Date().toISOString();
+  if (body.userId) {
+    const target = get('SELECT id FROM users WHERE id = ?', [Number(body.userId)]);
+    if (!target) throw new ApiError(404, 'Utilisateur introuvable.', 'NOT_FOUND');
+    insert('INSERT INTO notifications (user_id, title, body, kind, created_at) VALUES (?, ?, ?, ?, ?)', [
+      target.id,
+      title,
+      message,
+      String(body.kind || 'info'),
+      stamp,
+    ]);
+  } else {
+    insert('INSERT INTO notifications (user_id, title, body, kind, created_at) VALUES (NULL, ?, ?, ?, ?)', [
+      title,
+      message,
+      String(body.kind || 'info'),
+      stamp,
+    ]);
+  }
+  res.status(201).json({ ok: true });
+});
+
+export default router;

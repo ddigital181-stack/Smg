@@ -1,0 +1,178 @@
+import express from 'express';
+import { requireAuth, publicUser, hashPassword, verifyPassword } from '../auth.mjs';
+import {
+  ApiError,
+  accrueEarnings,
+  chartLast7Days,
+  createDeposit,
+  createWithdrawal,
+  dashboard,
+  getPayoutAccount,
+  listActivities,
+  listMachines,
+  listTransactions,
+  listUserDeposits,
+  listUserMachines,
+  listUserWithdrawals,
+  logActivity,
+  notify,
+  purchaseMachine,
+  savePayoutAccount,
+  teamLevel,
+  teamOverview,
+  walletSummary,
+} from '../engine.mjs';
+import { all, get, run } from '../db.mjs';
+
+const router = express.Router();
+router.use(requireAuth);
+
+router.get('/dashboard', (req, res) => {
+  res.json(dashboard(req.user.id));
+});
+
+router.get('/machines', (req, res) => {
+  res.json({ machines: listMachines(), wallet: walletSummary(req.user.id) });
+});
+
+router.get('/machines/mine', (req, res) => {
+  accrueEarnings(req.user.id);
+  res.json({ machines: listUserMachines(req.user.id) });
+});
+
+router.post('/machines/:id/purchase', (req, res) => {
+  const idempotencyKey = req.headers['idempotency-key'] || (req.body || {}).idempotencyKey;
+  const result = purchaseMachine(req.user.id, Number(req.params.id), idempotencyKey);
+  res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
+});
+
+router.get('/activities', (req, res) => {
+  accrueEarnings(req.user.id);
+  const { category = 'all', from, to } = req.query;
+  res.json({
+    items: listActivities(req.user.id, { category, from, to }),
+    transactions: listTransactions(req.user.id, { type: category === 'all' ? 'all' : undefined, from, to, limit: 120 }),
+    chart: chartLast7Days(req.user.id),
+  });
+});
+
+router.get('/transactions', (req, res) => {
+  const { type, from, to } = req.query;
+  res.json({ items: listTransactions(req.user.id, { type, from, to }) });
+});
+
+router.get('/wallet', (req, res) => {
+  accrueEarnings(req.user.id);
+  res.json({
+    wallet: walletSummary(req.user.id),
+    user: publicUser(req.user),
+    deposits: listUserDeposits(req.user.id),
+    withdrawals: listUserWithdrawals(req.user.id),
+    payoutAccount: getPayoutAccount(req.user.id),
+  });
+});
+
+router.post('/wallet/deposit', (req, res) => {
+  const { amount, method, phone } = req.body || {};
+  const result = createDeposit(req.user.id, { amount, method, phone });
+  res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
+});
+
+router.post('/wallet/withdraw', (req, res) => {
+  const { amount, holderName, method, accountNumber, phone } = req.body || {};
+  const result = createWithdrawal(req.user.id, { amount, holderName, method, accountNumber, phone });
+  res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
+});
+
+router.get('/wallet/deposits', (req, res) => {
+  res.json({ items: listUserDeposits(req.user.id) });
+});
+
+router.get('/wallet/withdrawals', (req, res) => {
+  res.json({ items: listUserWithdrawals(req.user.id) });
+});
+
+router.get('/wallet/payout-account', (req, res) => {
+  res.json({ account: getPayoutAccount(req.user.id) });
+});
+
+router.put('/wallet/payout-account', (req, res) => {
+  const { holderName, method, walletNumber, phone } = req.body || {};
+  const account = savePayoutAccount(req.user.id, { holderName, method, walletNumber, phone });
+  res.json({ account });
+});
+
+router.get('/team', (req, res) => {
+  res.json(teamOverview(req.user.id));
+});
+
+router.get('/team/level/:level', (req, res) => {
+  const level = Number(req.params.level);
+  if (!Number.isInteger(level) || level < 1 || level > 4) throw new ApiError(400, 'Niveau d’équipe invalide.', 'INVALID_LEVEL');
+  res.json({ level, members: teamLevel(req.user.id, level) });
+});
+
+router.get('/notifications', (req, res) => {
+  const items = all('SELECT * FROM notifications WHERE user_id = ? OR user_id IS NULL ORDER BY created_at DESC LIMIT 60', [
+    req.user.id,
+  ]).map((row) => ({
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    kind: row.kind,
+    read: Boolean(row.read_at),
+    createdAt: row.created_at,
+  }));
+  res.json({ items });
+});
+
+router.post('/notifications/:id/read', (req, res) => {
+  run('UPDATE notifications SET read_at = ? WHERE id = ? AND (user_id = ? OR user_id IS NULL)', [
+    new Date().toISOString(),
+    Number(req.params.id),
+    req.user.id,
+  ]);
+  res.json({ ok: true });
+});
+
+router.post('/notifications/read-all', (req, res) => {
+  run('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL', [new Date().toISOString(), req.user.id]);
+  res.json({ ok: true });
+});
+
+router.patch('/me/profile', (req, res) => {
+  const { fullName, email, phone } = req.body || {};
+  const name = String(fullName || '').trim();
+  if (name.length < 3) throw new ApiError(400, 'Le nom complet doit contenir au moins 3 caractères.', 'INVALID_NAME');
+  const updates = [name, String(email || '').trim() || null];
+  let sql = 'UPDATE users SET full_name = ?, email = ?';
+  if (phone) {
+    const normalized = String(phone).replace(/\D/g, '');
+    if (!/^\d{8,15}$/.test(normalized)) throw new ApiError(400, 'Numéro de téléphone invalide.', 'INVALID_PHONE');
+    const clash = get('SELECT id FROM users WHERE phone = ? AND id <> ?', [normalized, req.user.id]);
+    if (clash) throw new ApiError(409, 'Ce numéro est déjà utilisé par un autre compte.', 'PHONE_TAKEN');
+    sql += ', phone = ?';
+    updates.push(normalized);
+  }
+  sql += ' WHERE id = ?';
+  updates.push(req.user.id);
+  run(sql, updates);
+  logActivity(req.user.id, 'bonus', 'Profil mis à jour', 'Vos informations personnelles ont été modifiées', 0);
+  notify(req.user.id, 'Profil mis à jour', 'Vos informations personnelles ont bien été enregistrées.', 'info');
+  const user = get('SELECT * FROM users WHERE id = ?', [req.user.id]);
+  res.json({ user: publicUser(user) });
+});
+
+router.post('/me/password', (req, res) => {
+  const { currentPassword, newPassword, confirmPassword } = req.body || {};
+  if (!verifyPassword(currentPassword, req.user.password_hash)) {
+    throw new ApiError(400, 'Le mot de passe actuel est incorrect.', 'BAD_PASSWORD');
+  }
+  if (String(newPassword || '').length < 6) throw new ApiError(400, 'Le nouveau mot de passe doit contenir au moins 6 caractères.', 'WEAK_PASSWORD');
+  if (newPassword !== confirmPassword) throw new ApiError(400, 'Les mots de passe ne correspondent pas.', 'PASSWORD_MISMATCH');
+  run('UPDATE users SET password_hash = ? WHERE id = ?', [hashPassword(newPassword), req.user.id]);
+  notify(req.user.id, 'Mot de passe modifié', 'Votre mot de passe a été mis à jour.', 'info');
+  res.json({ ok: true });
+});
+
+export default router;
