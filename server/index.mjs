@@ -5,7 +5,7 @@ import './db.mjs';
 import authRoutes from './routes/auth.mjs';
 import userRoutes from './routes/user.mjs';
 import adminRoutes from './routes/admin.mjs';
-import { ApiError } from './engine.mjs';
+import { ApiError, ensureAdminUser } from './engine.mjs';
 
 const app = express();
 app.disable('x-powered-by');
@@ -42,6 +42,8 @@ app.use((error, req, res, next) => {
     code: error.code || 'INTERNAL',
   });
 });
+
+ensureAdminUser();
 
 const port = Number(process.env.PORT) || 3001;
 app.listen(port, '0.0.0.0', () => {

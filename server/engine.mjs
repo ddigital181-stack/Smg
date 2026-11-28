@@ -800,4 +800,24 @@ export function listUserWithdrawals(userId) {
   }));
 }
 
+export function ensureAdminUser() {
+  const phone = String(process.env.ADMIN_PHONE || '22670000000').replace(/\D/g, '');
+  const existing = get('SELECT id FROM users WHERE phone = ?', [phone]);
+  if (existing) return existing;
+  const password = process.env.ADMIN_PASSWORD || 'Admin@2026';
+  const now = new Date().toISOString();
+  const id = insert(
+    `INSERT INTO users (public_id, full_name, phone, email, password_hash, role, vip_level, referral_code, total_invested, created_at)
+     VALUES (?, ?, ?, ?, ?, 'admin', 5, ?, 0, ?)`,
+    ['SMG000001', 'Administrateur SMG', phone, 'admin@smg.io', hashPassword(password), 'ADMIN01', now],
+  );
+  run(
+    `INSERT INTO wallets (user_id, balance, total_deposited, total_withdrawn, total_earnings, energy, updated_at)
+     VALUES (?, 0, 0, 0, 0, 0, ?)`,
+    [id, now],
+  );
+  console.log(`[smg] compte administrateur créé (${phone})`);
+  return get('SELECT id FROM users WHERE phone = ?', [phone]);
+}
+
 export { publicUser, VIP_TIERS, TEAM_LEVELS };
