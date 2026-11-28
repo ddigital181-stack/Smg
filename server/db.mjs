@@ -326,7 +326,7 @@ function seedMachines() {
   });
 }
 
-function seedAdmin() {
+async function seedAdmin() {
   const phone = (process.env.ADMIN_PHONE || '22670000000').replace(/\D/g, '');
   const existing = get('SELECT id FROM users WHERE phone = ?', [phone]);
   if (existing) return;
