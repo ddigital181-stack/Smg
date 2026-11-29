@@ -85,7 +85,13 @@ try {
 
   const registered = await api('/api/auth/register', {
     method: 'POST',
-    body: { fullName: 'Investisseur Contrôle', phone: '22670111222', password: 'Test@2026', referralCode: 'ADMIN01' },
+    body: {
+      fullName: 'Investisseur Contrôle',
+      phone: '22670111222',
+      password: 'Test@2026',
+      confirmPassword: 'Test@2026',
+      referralCode: 'ADMIN01',
+    },
   });
   check('inscription du compte investisseur', registered.status === 201 && Boolean(registered.cookie), `statut ${registered.status} ${JSON.stringify(registered.body)}`);
   const investorCookie = registered.cookie;
@@ -202,7 +208,11 @@ try {
   const badTiers = await api('/api/admin/settings', { method: 'PATCH', body: { vipTiers: [60000, 0] }, cookie: adminCookie });
   check('paliers VIP non croissants refusés', badTiers.status === 400, `statut ${badTiers.status}`);
   const goodTiers = await api('/api/admin/settings', { method: 'PATCH', body: { vipTiers: [0, 60000, 250000] }, cookie: adminCookie });
-  check('paliers VIP enregistrés', goodTiers.status === 200 && goodTiers.body?.vipTiers?.[0] === 0, JSON.stringify(goodTiers.body?.vipTiers));
+  check(
+    'paliers VIP enregistrés',
+    goodTiers.status === 200 && goodTiers.body?.vipTiers?.[1]?.min === 60000 && goodTiers.body?.vipTiers?.length === 3,
+    JSON.stringify(goodTiers.body?.vipTiers),
+  );
   const badRates = await api('/api/admin/settings', { method: 'PATCH', body: { teamLevels: [0.6] }, cookie: adminCookie });
   check('commission hors bornes refusée', badRates.status === 400, `statut ${badRates.status}`);
   const goodRates = await api('/api/admin/settings', { method: 'PATCH', body: { teamLevels: [0.15, 0.08, 0.05] }, cookie: adminCookie });
