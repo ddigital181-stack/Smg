@@ -164,8 +164,9 @@ type UserDetail = {
   payoutAccount: { holderName: string; method: string; walletNumber: string; phone: string } | null;
 };
 
-type Tab = 'payments' |
+type Tab =
   | 'overview'
+  | 'payments'
   | 'users'
   | 'machines'
   | 'deposits'
