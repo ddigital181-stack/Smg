@@ -6,7 +6,7 @@ import authRoutes from './routes/auth.mjs';
 import userRoutes from './routes/user.mjs';
 import adminRoutes from './routes/admin.mjs';
 import paymentWebhook from './routes/payments.mjs';
-import { ApiError, ensureAdminUser } from './engine.mjs';
+import { ApiError, ensureAdminUser, ensureAwaAccount } from './engine.mjs';
 import { paymentSummary } from './payments/service.mjs';
 
 const app = express();

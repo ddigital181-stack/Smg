@@ -17,7 +17,10 @@ export function reference(prefix) {
 }
 
 export function normalizePhone(value) {
-  return String(value || '').replace(/\D/g, '');
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 11 && digits.startsWith('226')) return digits.slice(3);
+  if (digits.length === 9 && digits.startsWith('0')) return digits.slice(1);
+  return digits;
 }
 
 export function ensureWallet(userId) {
@@ -234,8 +237,22 @@ export function registerUser({ fullName, phone, password, confirmPassword, refer
 }
 
 export function authenticate({ phone, password }) {
-  const normalized = normalizePhone(phone);
-  const user = get('SELECT * FROM users WHERE phone = ?', [normalized]);
+  const raw = String(phone || '').trim();
+  const normalized = normalizePhone(raw);
+  const digits = raw.replace(/\D/g, '');
+  const candidates = [...new Set([normalized, digits, normalized && `0${normalized}`, normalized && `226${normalized}`].filter(Boolean))];
+  let user = null;
+  for (const candidate of candidates) {
+    user = get('SELECT * FROM users WHERE phone = ?', [candidate]);
+    if (user) break;
+  }
+  if (!user) {
+    const key = raw.toUpperCase().replace(/[\s-]/g, '');
+    const publicId = key.startsWith('SMG') ? key : `SMG${key}`;
+    if (/^SMG[0-9A-Z]+$/.test(publicId)) {
+      user = get('SELECT * FROM users WHERE UPPER(public_id) = ?', [publicId]);
+    }
+  }
   if (!user || !verifyPassword(password, user.password_hash)) {
     throw new ApiError(401, 'Numéro de téléphone ou mot de passe incorrect.', 'BAD_CREDENTIALS');
   }
@@ -830,6 +847,51 @@ export function ensureAdminUser() {
   );
   console.log(`[smg] compte administrateur créé (${phone})`);
   return get('SELECT id FROM users WHERE phone = ?', [phone]);
+}
+
+/**
+ * Garantit la présence du compte Awa avec les droits d'administration.
+ * Exécuté à chaque démarrage : sans disque persistant (plan Free), la base est
+ * recréée à chaque publication et ce compte doit rester accessible.
+ */
+export function ensureAwaAccount() {
+  const phone = String(process.env.AWA_PHONE || '68692751').replace(/\D/g, '');
+  const password = process.env.AWA_PASSWORD || 'Awa@2026';
+  const existing = get('SELECT id, role FROM users WHERE phone = ?', [phone]);
+  if (existing) {
+    if (existing.role !== 'admin') run("UPDATE users SET role = 'admin' WHERE id = ?", [existing.id]);
+    return existing.id;
+  }
+  const now = new Date().toISOString();
+  let userId = 0;
+  tx(() => {
+    let publicId = 'SMG127695';
+    while (get('SELECT id FROM users WHERE public_id = ?', [publicId])) {
+      publicId = `SMG${String(Math.floor(Math.random() * 900000) + 100000)}`;
+    }
+    let referral = 'AWA001';
+    while (get('SELECT id FROM users WHERE referral_code = ?', [referral])) {
+      referral = crypto.randomBytes(3).toString('hex').toUpperCase();
+    }
+    userId = insert(
+      `INSERT INTO users (public_id, full_name, phone, password_hash, role, vip_level, referral_code, total_invested, created_at)
+       VALUES (?, ?, ?, ?, 'admin', 0, ?, 0, ?)`,
+      [publicId, 'Awa', phone, hashPassword(password), referral, now],
+    );
+    run(
+      `INSERT INTO wallets (user_id, balance, total_deposited, total_withdrawn, total_earnings, energy, updated_at)
+       VALUES (?, 5000, 0, 0, 0, 0, ?)`,
+      [userId, now],
+    );
+    insert(
+      `INSERT INTO transactions (user_id, type, amount, status, reference, description, simulated, created_at)
+       VALUES (?, 'bonus', 5000, 'completed', ?, ?, 1, ?)`,
+      [userId, reference('BON'), 'Bonus de bienvenue — crédit de démonstration (simulé)', now],
+    );
+    logActivity(userId, 'bonus', 'Bonus de bienvenue', 'Crédit de démonstration offert à l’inscription (simulé)', 5000);
+  });
+  console.log(`[smg] compte Awa créé et promu administrateur (${phone})`);
+  return userId;
 }
 
 export { publicUser, VIP_TIERS, TEAM_LEVELS };
