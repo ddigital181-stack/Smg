@@ -781,6 +781,10 @@ export function listUserDeposits(userId) {
     note: row.note,
     createdAt: row.created_at,
     reviewedAt: row.reviewed_at,
+    provider: row.provider,
+    providerStatus: row.provider_status,
+    paymentUrl: row.payment_url,
+    providerError: row.provider_error,
   }));
 }
 
@@ -797,6 +801,9 @@ export function listUserWithdrawals(userId) {
     note: row.note,
     createdAt: row.created_at,
     reviewedAt: row.reviewed_at,
+    provider: row.provider,
+    providerStatus: row.provider_status,
+    providerError: row.provider_error,
   }));
 }
 
