@@ -6,8 +6,13 @@ import {
   Coins,
   Cpu,
   Landmark,
+  Pencil,
+  Percent,
   Search,
+  Settings2,
   ShieldCheck,
+  TrendingUp,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
@@ -31,6 +36,8 @@ type Stats = {
   pendingWithdrawals: number;
   transactions: number;
   turnover: number;
+  admins: number;
+  investors: number;
 };
 
 type AdminUser = {
@@ -125,16 +132,53 @@ type AdminNotification = {
   createdAt: string;
 };
 
-type Tab = 'overview' | 'users' | 'machines' | 'deposits' | 'withdrawals' | 'transactions' | 'referrals' | 'notifications';
+type AdminInvestor = {
+  id: number;
+  publicId: string;
+  fullName: string;
+  phone: string;
+  role: 'user' | 'admin';
+  vipLevel: number;
+  totalInvested: number;
+  machines: number;
+};
+
+type PlatformSettings = {
+  vipTiers: { level: number; label: string; min: number }[];
+  teamLevels: { level: number; label: string; rate: number }[];
+  investorsPromotedAt: string | null;
+  machines: number;
+};
+
+type UserDetail = {
+  user: AdminUser;
+  machines: { id: number; code: string; name: string; status: string; earned: number; pricePaid: number; expiresAt: string }[];
+  transactions: AdminTx[];
+  deposits: AdminDeposit[];
+  withdrawals: AdminWithdrawal[];
+  payoutAccount: { holderName: string; method: string; walletNumber: string; phone: string } | null;
+};
+
+type Tab =
+  | 'overview'
+  | 'users'
+  | 'machines'
+  | 'deposits'
+  | 'withdrawals'
+  | 'transactions'
+  | 'referrals'
+  | 'settings'
+  | 'notifications';
 
 const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'overview', label: 'Vue d’ensemble', icon: BarChart3 },
-  { id: 'users', label: 'Utilisateurs', icon: Users },
+  { id: 'users', label: 'Comptes', icon: Users },
   { id: 'machines', label: 'Machines & prix', icon: Cpu },
   { id: 'deposits', label: 'Recharges', icon: Landmark },
   { id: 'withdrawals', label: 'Retraits', icon: Coins },
   { id: 'transactions', label: 'Transactions', icon: Coins },
-  { id: 'referrals', label: 'Parrainage', icon: Users },
+  { id: 'referrals', label: 'Parrainage', icon: TrendingUp },
+  { id: 'settings', label: 'VIP & commissions', icon: Settings2 },
   { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
 
@@ -164,9 +208,13 @@ export default function Admin() {
   const [txs, setTxs] = useState<AdminTx[] | null>(null);
   const [referrals, setReferrals] = useState<AdminReferral[] | null>(null);
   const [notifs, setNotifs] = useState<AdminNotification[] | null>(null);
+  const [investors, setInvestors] = useState<{ promotedAt: string | null; items: AdminInvestor[] } | null>(null);
+  const [platformSettings, setPlatformSettings] = useState<PlatformSettings | null>(null);
+  const [detail, setDetail] = useState<UserDetail | null>(null);
   const [txFilter, setTxFilter] = useState('all');
   const [txSearch, setTxSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('pending');
+  const [editing, setEditing] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const loadStats = useCallback(async () => {
@@ -181,6 +229,31 @@ export default function Admin() {
     try {
       const data = await api.get<{ items: AdminUser[] }>(`/api/admin/users?search=${encodeURIComponent(query)}`);
       setUsers(data.items);
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  const loadInvestors = useCallback(async () => {
+    try {
+      setInvestors(await api.get<{ promotedAt: string | null; items: AdminInvestor[] }>('/api/admin/investors'));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      setPlatformSettings(await api.get<PlatformSettings>('/api/admin/settings'));
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }, []);
+
+  const loadMachines = useCallback(async () => {
+    try {
+      const data = await api.get<{ items: AdminMachine[] }>('/api/admin/machines');
+      setMachines(data.items);
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -221,16 +294,15 @@ export default function Admin() {
   useEffect(() => {
     if (user?.role !== 'admin') return;
     if (tab === 'overview') void loadStats();
-    if (tab === 'users') void loadUsers(search);
-    if (tab === 'machines' && machines === null) {
-      api
-        .get<{ items: AdminMachine[] }>('/api/admin/machines')
-        .then((data) => setMachines(data.items))
-        .catch((err) => setError(errorMessage(err)));
+    if (tab === 'users') {
+      void loadUsers(search);
+      void loadInvestors();
     }
+    if (tab === 'machines' && machines === null) void loadMachines();
     if (tab === 'deposits') void loadDeposits(statusFilter);
     if (tab === 'withdrawals') void loadWithdrawals(statusFilter);
     if (tab === 'transactions') void loadTxs(txFilter, txSearch);
+    if (tab === 'settings') void loadSettings();
     if (tab === 'referrals' && referrals === null) {
       api
         .get<{ items: AdminReferral[] }>('/api/admin/referrals')
@@ -261,6 +333,7 @@ export default function Admin() {
       await api.patch(`/api/admin/users/${id}`, body);
       push('Compte utilisateur mis à jour.', 'success');
       await loadUsers(search);
+      await loadInvestors();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -283,12 +356,43 @@ export default function Admin() {
     }
   }
 
+  async function promoteInvestors() {
+    setBusy('promote');
+    setError('');
+    try {
+      const result = await api.post<{ count: number }>('/api/admin/investors/promote', {});
+      push(
+        result.count > 0
+          ? `${result.count} compte(s) investisseur(s) nommé(s) administrateur.`
+          : 'Aucun compte investisseur à promouvoir.',
+        'success',
+      );
+      await Promise.all([loadUsers(search), loadInvestors(), loadStats()]);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function openDetail(id: number) {
+    setBusy(`detail-${id}`);
+    setError('');
+    try {
+      setDetail(await api.get<UserDetail>(`/api/admin/users/${id}`));
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="stack">
       <div className="page-head">
         <div>
           <h1 className="page-title">Espace administrateur</h1>
-          <p className="page-sub">Gestion des comptes, machines, transactions et communications.</p>
+          <p className="page-sub">Comptes, machines, VIP, commissions, flux financiers et communications.</p>
         </div>
         <Badge tone="cyan">
           <ShieldCheck size={12} /> Admin
@@ -321,7 +425,9 @@ export default function Admin() {
           ) : (
             <div className="stat-grid">
               <StatTile label="Utilisateurs" value={String(stats.users)} />
-              <StatTile label="Comptes actifs" value={String(stats.activeUsers)} tone="cyan" />
+              <StatTile label="Administrateurs" value={String(stats.admins)} tone="cyan" />
+              <StatTile label="Comptes investisseurs" value={String(stats.investors)} tone="cyan" />
+              <StatTile label="Comptes actifs" value={String(stats.activeUsers)} />
               <StatTile label="Comptes bloqués" value={String(stats.blockedUsers)} tone="orange" />
               <StatTile label="Solde total" value={fcfa(stats.balanceTotal)} />
               <StatTile label="Total rechargé" value={fcfa(stats.deposited)} />
@@ -335,6 +441,22 @@ export default function Admin() {
               <StatTile label="Transactions" value={String(stats.transactions)} />
             </div>
           )}
+          <Card title="Actions rapides" icon={<ShieldCheck size={15} />}>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              <Button size="sm" variant="cyan" icon={<UserCog size={14} />} onClick={() => setTab('users')}>
+                Gérer les comptes
+              </Button>
+              <Button size="sm" variant="ghost" icon={<Cpu size={14} />} onClick={() => setTab('machines')}>
+                Prix des machines
+              </Button>
+              <Button size="sm" variant="ghost" icon={<Settings2 size={14} />} onClick={() => setTab('settings')}>
+                Paliers VIP & commissions
+              </Button>
+              <Button size="sm" variant="ghost" icon={<Bell size={14} />} onClick={() => setTab('notifications')}>
+                Envoyer une annonce
+              </Button>
+            </div>
+          </Card>
           <Notice tone="info">
             Toutes les opérations financières de la plateforme sont simulées. Les décisions administratives sont journalisées.
           </Notice>
@@ -342,78 +464,120 @@ export default function Admin() {
       )}
 
       {tab === 'users' && (
-        <Card title="Comptes utilisateurs" icon={<Users size={15} />}>
-          <form
-            className="filters"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void loadUsers(search);
-            }}
-          >
-            <Field label="Rechercher">
-              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, téléphone, identifiant" />
-            </Field>
-            <Button type="submit" variant="cyan" size="sm" icon={<Search size={14} />}>
-              Rechercher
-            </Button>
-          </form>
-          {users === null ? (
-            <Spinner />
-          ) : users.length === 0 ? (
-            <Empty icon={<Users size={20} />} title="Aucun compte" />
-          ) : (
-            <div className="list">
-              {users.map((row) => (
-                <div key={row.id} className="list-row">
-                  <div className="list-main">
-                    <div className="list-title">
-                      {row.fullName}{' '}
-                      <Badge tone={row.isBlocked ? 'orange' : row.role === 'admin' ? 'cyan' : 'muted'}>
-                        {row.isBlocked ? 'Bloqué' : row.role === 'admin' ? 'Admin' : 'Utilisateur'}
-                      </Badge>
-                    </div>
-                    <div className="list-sub">
-                      {row.publicId} · {row.phone} · VIP {row.vipLevel} · {row.teamSize} membres
-                    </div>
-                    <div className="list-sub">
-                      Solde {fcfa(row.balance)} · Investi {fcfa(row.totalInvested)} · Revenus {fcfa(row.totalEarnings)}
-                    </div>
-                    <div className="list-sub">Inscrit le {formatDate(row.createdAt, false)}</div>
-                    <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
-                      <Button
-                        size="sm"
-                        variant={row.isBlocked ? 'ghost' : 'danger'}
-                        loading={busy === `user-${row.id}`}
-                        onClick={() => void patchUser(row.id, { isBlocked: !row.isBlocked })}
-                      >
-                        {row.isBlocked ? 'Débloquer' : 'Bloquer'}
-                      </Button>
-                      <Select
-                        value={row.role}
-                        onChange={(e) => void patchUser(row.id, { role: e.target.value })}
-                        style={{ maxWidth: 140 }}
-                      >
-                        <option value="user">Utilisateur</option>
-                        <option value="admin">Admin</option>
-                      </Select>
-                      <Select
-                        value={String(row.vipLevel)}
-                        onChange={(e) => void patchUser(row.id, { vipLevel: Number(e.target.value) })}
-                        style={{ maxWidth: 120 }}
-                      >
-                        {[0, 1, 2, 3, 4, 5].map((level) => (
-                          <option key={level} value={level}>
-                            VIP {level}
-                          </option>
-                        ))}
-                      </Select>
+        <>
+          <Card title="Comptes investisseurs" icon={<TrendingUp size={15} />}>
+            <p className="page-sub" style={{ marginTop: 0 }}>
+              Les comptes ayant déjà investi (machine achetée) reçoivent automatiquement les droits d’administration.
+              {investors?.promotedAt ? ` Dernière promotion : ${formatDate(investors.promotedAt)}.` : ''}
+            </p>
+            <div className="row" style={{ flexWrap: 'wrap', marginBottom: 12 }}>
+              <Button size="sm" variant="cyan" icon={<UserCog size={14} />} loading={busy === 'promote'} onClick={() => void promoteInvestors()}>
+                Nommer admin les investisseurs
+              </Button>
+              <Badge tone="muted">{investors?.items.length ?? 0} compte(s) investisseur(s)</Badge>
+            </div>
+            {investors === null ? (
+              <Spinner />
+            ) : investors.items.length === 0 ? (
+              <Empty icon={<TrendingUp size={20} />} title="Aucun investisseur" text="Aucune machine achetée pour le moment." />
+            ) : (
+              <div className="list">
+                {investors.items.map((row) => (
+                  <div key={row.id} className="list-row">
+                    <div className="list-main">
+                      <div className="list-title">
+                        {row.fullName}{' '}
+                        <Badge tone={row.role === 'admin' ? 'cyan' : 'muted'}>{row.role === 'admin' ? 'Admin' : 'Utilisateur'}</Badge>
+                      </div>
+                      <div className="list-sub">
+                        {row.publicId} · {row.phone} · VIP {row.vipLevel} · {row.machines} machine(s)
+                      </div>
+                      <div className="list-sub">Investi {fcfa(row.totalInvested)}</div>
                     </div>
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {detail && <UserDetailCard detail={detail} onClose={() => setDetail(null)} />}
+
+          <Card title="Comptes utilisateurs" icon={<Users size={15} />}>
+            <form
+              className="filters"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void loadUsers(search);
+              }}
+            >
+              <Field label="Rechercher">
+                <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nom, téléphone, identifiant" />
+              </Field>
+              <Button type="submit" variant="cyan" size="sm" icon={<Search size={14} />}>
+                Rechercher
+              </Button>
+            </form>
+            {users === null ? (
+              <Spinner />
+            ) : users.length === 0 ? (
+              <Empty icon={<Users size={20} />} title="Aucun compte" />
+            ) : (
+              <div className="list">
+                {users.map((row) => (
+                  <div key={row.id} className="list-row">
+                    <div className="list-main">
+                      <div className="list-title">
+                        {row.fullName}{' '}
+                        <Badge tone={row.isBlocked ? 'orange' : row.role === 'admin' ? 'cyan' : 'muted'}>
+                          {row.isBlocked ? 'Bloqué' : row.role === 'admin' ? 'Admin' : 'Utilisateur'}
+                        </Badge>
+                      </div>
+                      <div className="list-sub">
+                        {row.publicId} · {row.phone} · VIP {row.vipLevel} · {row.teamSize} membres
+                      </div>
+                      <div className="list-sub">
+                        Solde {fcfa(row.balance)} · Investi {fcfa(row.totalInvested)} · Revenus {fcfa(row.totalEarnings)}
+                      </div>
+                      <div className="list-sub">Inscrit le {formatDate(row.createdAt, false)}</div>
+                      <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                        <Button size="sm" variant="ghost" loading={busy === `detail-${row.id}`} onClick={() => void openDetail(row.id)}>
+                          Détails
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={row.isBlocked ? 'ghost' : 'danger'}
+                          loading={busy === `user-${row.id}`}
+                          onClick={() => void patchUser(row.id, { isBlocked: !row.isBlocked })}
+                        >
+                          {row.isBlocked ? 'Débloquer' : 'Bloquer'}
+                        </Button>
+                        <Select
+                          value={row.role}
+                          onChange={(e) => void patchUser(row.id, { role: e.target.value })}
+                          style={{ maxWidth: 140 }}
+                        >
+                          <option value="user">Utilisateur</option>
+                          <option value="admin">Admin</option>
+                        </Select>
+                        <Select
+                          value={String(row.vipLevel)}
+                          onChange={(e) => void patchUser(row.id, { vipLevel: Number(e.target.value) })}
+                          style={{ maxWidth: 120 }}
+                        >
+                          {[0, 1, 2, 3, 4, 5].map((level) => (
+                            <option key={level} value={level}>
+                              VIP {level}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </>
       )}
 
       {tab === 'machines' && (
@@ -434,19 +598,36 @@ export default function Admin() {
                         {fcfa(row.price)} · {fcfa(row.dailyIncome)}/jour · {row.cycleDays} j · retour {fcfa(row.totalReturn)}
                       </div>
                       <div className="list-sub">{row.sold} exemplaire(s) vendu(s)</div>
-                      <div className="row" style={{ marginTop: 8 }}>
-                        <Button
-                          size="sm"
-                          variant={row.isActive ? 'ghost' : 'cyan'}
-                          onClick={async () => {
-                            await api.patch(`/api/admin/machines/${row.id}`, { isActive: !row.isActive }).catch((err) => setError(errorMessage(err)));
-                            const data = await api.get<{ items: AdminMachine[] }>('/api/admin/machines');
-                            setMachines(data.items);
+                      {editing === row.id ? (
+                        <MachineEditor
+                          machine={row}
+                          onCancel={() => setEditing(null)}
+                          onError={setError}
+                          onSaved={async () => {
+                            push('Machine mise à jour.', 'success');
+                            setEditing(null);
+                            await loadMachines();
                           }}
-                        >
-                          {row.isActive ? 'Désactiver' : 'Activer'}
-                        </Button>
-                      </div>
+                        />
+                      ) : (
+                        <div className="row" style={{ marginTop: 8, flexWrap: 'wrap' }}>
+                          <Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => setEditing(row.id)}>
+                            Modifier
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={row.isActive ? 'ghost' : 'cyan'}
+                            onClick={async () => {
+                              await api
+                                .patch(`/api/admin/machines/${row.id}`, { isActive: !row.isActive })
+                                .catch((err) => setError(errorMessage(err)));
+                              await loadMachines();
+                            }}
+                          >
+                            {row.isActive ? 'Désactiver' : 'Activer'}
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -455,8 +636,7 @@ export default function Admin() {
           </Card>
           <MachineForm
             onCreated={async () => {
-              const data = await api.get<{ items: AdminMachine[] }>('/api/admin/machines');
-              setMachines(data.items);
+              await loadMachines();
             }}
             onError={setError}
           />
@@ -627,7 +807,10 @@ export default function Admin() {
                 <div key={row.id} className="list-row">
                   <div className="list-main">
                     <div className="list-title">
-                      {TRANSACTION_LABELS[row.type] || row.type} <Badge tone={row.simulated ? 'orange' : 'cyan'}>{row.simulated ? 'Simulé' : STATUS_LABELS[row.status] || row.status}</Badge>
+                      {TRANSACTION_LABELS[row.type] || row.type}{' '}
+                      <Badge tone={row.simulated ? 'orange' : 'cyan'}>
+                        {row.simulated ? 'Simulé' : STATUS_LABELS[row.status] || row.status}
+                      </Badge>
                     </div>
                     <div className="list-sub">
                       {row.userName} ({row.publicId}) · {row.reference}
@@ -669,6 +852,24 @@ export default function Admin() {
         </Card>
       )}
 
+      {tab === 'settings' && (
+        <>
+          {platformSettings === null ? (
+            <Spinner />
+          ) : (
+            <SettingsForm
+              data={platformSettings}
+              onSaved={setPlatformSettings}
+              onError={setError}
+            />
+          )}
+          <Notice tone="info">
+            Les paliers VIP recalculent immédiatement le niveau de chaque compte à partir de son investissement total.
+            Les commissions de parrainage s’appliquent aux prochains achats de machines.
+          </Notice>
+        </>
+      )}
+
       {tab === 'notifications' && (
         <>
           <NotificationForm
@@ -702,6 +903,255 @@ export default function Admin() {
         </>
       )}
     </div>
+  );
+}
+
+function UserDetailCard({ detail, onClose }: { detail: UserDetail; onClose: () => void }) {
+  const account = detail.user;
+  return (
+    <Card
+      title={`Fiche ${account.fullName}`}
+      icon={<UserCog size={15} />}
+      action={
+        <Button size="sm" variant="ghost" icon={<X size={14} />} onClick={onClose}>
+          Fermer
+        </Button>
+      }
+    >
+      <div className="stat-grid">
+        <StatTile label="Identifiant" value={account.publicId} />
+        <StatTile label="Rôle" value={account.role === 'admin' ? 'Administrateur' : 'Utilisateur'} />
+        <StatTile label="Solde" value={fcfa(account.balance)} tone="cyan" />
+        <StatTile label="Investi" value={fcfa(account.totalInvested)} />
+        <StatTile label="Rechargé" value={fcfa(account.totalDeposited)} />
+        <StatTile label="Retiré" value={fcfa(account.totalWithdrawn)} />
+        <StatTile label="Revenus" value={fcfa(account.totalEarnings)} tone="cyan" />
+        <StatTile label="Équipe" value={`${account.teamSize} membres`} />
+      </div>
+
+      {detail.payoutAccount && (
+        <Notice tone="info">
+          Retrait : {detail.payoutAccount.holderName} · {METHOD_LABELS[detail.payoutAccount.method] || detail.payoutAccount.method} ·{' '}
+          {detail.payoutAccount.walletNumber} · {detail.payoutAccount.phone}
+        </Notice>
+      )}
+
+      <div className="list">
+        <div className="list-row">
+          <div className="list-main">
+            <div className="list-title">Machines ({detail.machines.length})</div>
+            {detail.machines.length === 0 ? (
+              <div className="list-sub">Aucune machine achetée.</div>
+            ) : (
+              detail.machines.map((machine) => (
+                <div key={machine.id} className="list-sub">
+                  {machine.code} · {machine.name} · {machine.status} · gagné {fcfa(machine.earned)} / payé {fcfa(machine.pricePaid)}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+        <div className="list-row">
+          <div className="list-main">
+            <div className="list-title">Dernières transactions ({detail.transactions.length})</div>
+            {detail.transactions.length === 0 ? (
+              <div className="list-sub">Aucune transaction.</div>
+            ) : (
+              detail.transactions.slice(0, 8).map((tx) => (
+                <div key={tx.id} className="list-sub">
+                  {TRANSACTION_LABELS[tx.type] || tx.type} · {signedFcfa(tx.amount)} · {formatDate(tx.createdAt, false)}
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+        <div className="list-row">
+          <div className="list-main">
+            <div className="list-title">Recharges ({detail.deposits.length}) / Retraits ({detail.withdrawals.length})</div>
+            {detail.deposits.slice(0, 4).map((deposit) => (
+              <div key={`d-${deposit.id}`} className="list-sub">
+                Recharge {fcfa(deposit.amount)} · {STATUS_LABELS[deposit.status] || deposit.status} · {formatDate(deposit.createdAt, false)}
+              </div>
+            ))}
+            {detail.withdrawals.slice(0, 4).map((withdrawal) => (
+              <div key={`w-${withdrawal.id}`} className="list-sub">
+                Retrait {fcfa(withdrawal.amount)} · {STATUS_LABELS[withdrawal.status] || withdrawal.status} ·{' '}
+                {formatDate(withdrawal.createdAt, false)}
+              </div>
+            ))}
+            {detail.deposits.length === 0 && detail.withdrawals.length === 0 && (
+              <div className="list-sub">Aucun mouvement de fonds.</div>
+            )}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function SettingsForm({
+  data,
+  onSaved,
+  onError,
+}: {
+  data: PlatformSettings;
+  onSaved: (next: PlatformSettings) => void;
+  onError: (message: string) => void;
+}) {
+  const { push } = useToast();
+  const [mins, setMins] = useState<string[]>(data.vipTiers.map((tier) => String(tier.min)));
+  const [rates, setRates] = useState<string[]>(data.teamLevels.map((level) => String(Math.round(level.rate * 100))));
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await api.patch('/api/admin/settings', {
+        vipTiers: mins.map((value) => Number(value)),
+        teamLevels: rates.map((value) => Number(value) / 100),
+      });
+      push('Paliers VIP et commissions enregistrés.', 'success');
+      onSaved(await api.get<PlatformSettings>('/api/admin/settings'));
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card title="Paliers VIP & commissions" icon={<Settings2 size={15} />}>
+      <form className="stack-sm" onSubmit={submit}>
+        <div>
+          <div className="list-title" style={{ marginBottom: 8 }}>
+            <Percent size={14} /> Seuils VIP (investissement cumulé en FCFA)
+          </div>
+          <div className="filters">
+            {mins.map((value, index) => (
+              <Field key={`vip-${index}`} label={`VIP ${index}`}>
+                <Input
+                  type="number"
+                  min={0}
+                  value={value}
+                  disabled={index === 0}
+                  onChange={(e) => {
+                    const next = [...mins];
+                    next[index] = e.target.value;
+                    setMins(next);
+                  }}
+                  required
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+        <div>
+          <div className="list-title" style={{ marginBottom: 8 }}>
+            Commissions de parrainage (%)
+          </div>
+          <div className="filters">
+            {rates.map((value, index) => (
+              <Field key={`rate-${index}`} label={`Niveau ${data.teamLevels[index]?.label || index + 1}`}>
+                <Input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  value={value}
+                  onChange={(e) => {
+                    const next = [...rates];
+                    next[index] = e.target.value;
+                    setRates(next);
+                  }}
+                  required
+                />
+              </Field>
+            ))}
+          </div>
+        </div>
+        <Button type="submit" variant="cyan" loading={saving} icon={<Check size={15} />}>
+          Enregistrer les paramètres
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function MachineEditor({
+  machine,
+  onSaved,
+  onError,
+  onCancel,
+}: {
+  machine: AdminMachine;
+  onSaved: () => Promise<void>;
+  onError: (message: string) => void;
+  onCancel: () => void;
+}) {
+  const [form, setForm] = useState({
+    name: machine.name,
+    price: String(machine.price),
+    dailyIncome: String(machine.dailyIncome),
+    cycleDays: String(machine.cycleDays),
+  });
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      await api.patch(`/api/admin/machines/${machine.id}`, {
+        name: form.name,
+        price: Number(form.price),
+        dailyIncome: Number(form.dailyIncome),
+        cycleDays: Number(form.cycleDays),
+      });
+      await onSaved();
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="stack-sm" style={{ marginTop: 10 }} onSubmit={submit}>
+      <div className="filters">
+        <Field label="Nom">
+          <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required minLength={3} />
+        </Field>
+        <Field label="Prix (FCFA)">
+          <Input type="number" min={1} value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required />
+        </Field>
+        <Field label="Revenu / jour">
+          <Input
+            type="number"
+            min={1}
+            value={form.dailyIncome}
+            onChange={(e) => setForm({ ...form, dailyIncome: e.target.value })}
+            required
+          />
+        </Field>
+        <Field label="Cycle (jours)">
+          <Input
+            type="number"
+            min={1}
+            value={form.cycleDays}
+            onChange={(e) => setForm({ ...form, cycleDays: e.target.value })}
+            required
+          />
+        </Field>
+      </div>
+      <div className="row">
+        <Button type="submit" size="sm" variant="cyan" loading={saving} icon={<Check size={14} />}>
+          Enregistrer
+        </Button>
+        <Button type="button" size="sm" variant="ghost" icon={<X size={14} />} onClick={onCancel}>
+          Annuler
+        </Button>
+      </div>
+    </form>
   );
 }
 
