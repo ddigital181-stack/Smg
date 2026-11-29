@@ -10,6 +10,7 @@ type RegisterPayload = {
   password: string;
   confirmPassword: string;
   referralCode?: string;
+  country?: string;
 };
 
 type AuthState = {

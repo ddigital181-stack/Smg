@@ -445,6 +445,13 @@ function migratePayments() {
 }
 
 migratePayments();
+
+/** Colonne additive : pays choisi par l'utilisateur à l'inscription. */
+function migrateUsers() {
+  ensureColumn('users', 'country', "TEXT NOT NULL DEFAULT 'BF'");
+}
+
+migrateUsers();
 seedMachines();
 try {
   const promotion = promoteInvestorAccounts();

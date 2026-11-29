@@ -5,8 +5,8 @@ import { ApiError, authenticate, dashboard, registerUser } from '../engine.mjs';
 const router = express.Router();
 
 router.post('/register', (req, res) => {
-  const { fullName, phone, password, confirmPassword, referralCode } = req.body || {};
-  const user = registerUser({ fullName, phone, password, confirmPassword, referralCode });
+  const { fullName, phone, password, confirmPassword, referralCode, country } = req.body || {};
+  const user = registerUser({ fullName, phone, password, confirmPassword, referralCode, country });
   createSession(res, req, user.id);
   res.status(201).json({ user: publicUser(user) });
 });

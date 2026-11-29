@@ -51,6 +51,31 @@ export function logActivity(userId, category, title, description, amount = 0) {
   );
 }
 
+export const COUNTRIES = [
+  { code: 'BF', name: 'Burkina Faso' },
+  { code: 'CI', name: "Côte d'Ivoire" },
+  { code: 'SN', name: 'Sénégal' },
+  { code: 'ML', name: 'Mali' },
+  { code: 'NE', name: 'Niger' },
+  { code: 'TG', name: 'Togo' },
+  { code: 'BJ', name: 'Bénin' },
+  { code: 'GN', name: 'Guinée' },
+  { code: 'CM', name: 'Cameroun' },
+  { code: 'GA', name: 'Gabon' },
+  { code: 'CG', name: 'Congo-Brazzaville' },
+  { code: 'CD', name: 'République démocratique du Congo' },
+  { code: 'TD', name: 'Tchad' },
+  { code: 'CF', name: 'République centrafricaine' },
+  { code: 'GW', name: 'Guinée-Bissau' },
+  { code: 'MR', name: 'Mauritanie' },
+];
+
+/** Valide le pays choisi à l'inscription (repli : Burkina Faso). */
+export function normalizeCountry(code) {
+  const value = String(code || '').trim().toUpperCase();
+  return COUNTRIES.some((entry) => entry.code === value) ? value : 'BF';
+}
+
 export function vipInfo(totalInvested) {
   const tiers = getVipTiers();
   let current = tiers[0];
@@ -149,10 +174,11 @@ export function walletSummary(userId) {
   };
 }
 
-export function registerUser({ fullName, phone, password, confirmPassword, referralCode }) {
+export function registerUser({ fullName, phone, password, confirmPassword, referralCode, country }) {
   const name = String(fullName || '').trim();
   const normalized = normalizePhone(phone);
   const code = String(referralCode || '').trim().toUpperCase();
+  const countryCode = normalizeCountry(country);
 
   if (name.length < 3) throw new ApiError(400, 'Le nom complet doit contenir au moins 3 caractères.', 'INVALID_NAME');
   if (!/^\d{8,15}$/.test(normalized)) throw new ApiError(400, 'Numéro de téléphone invalide (8 à 15 chiffres).', 'INVALID_PHONE');
@@ -182,9 +208,9 @@ export function registerUser({ fullName, phone, password, confirmPassword, refer
     } while (get('SELECT id FROM users WHERE referral_code = ?', [referral]));
 
     userId = insert(
-      `INSERT INTO users (public_id, full_name, phone, password_hash, role, vip_level, referral_code, referred_by, total_invested, created_at)
-       VALUES (?, ?, ?, ?, 'user', 0, ?, ?, 0, ?)`,
-      [publicId, name, normalized, hashPassword(password), referral, referrer ? referrer.id : null, now],
+      `INSERT INTO users (public_id, full_name, phone, password_hash, role, vip_level, referral_code, referred_by, total_invested, country, created_at)
+       VALUES (?, ?, ?, ?, 'user', 0, ?, ?, 0, ?, ?)`,
+      [publicId, name, normalized, hashPassword(password), referral, referrer ? referrer.id : null, countryCode, now],
     );
 
     run(

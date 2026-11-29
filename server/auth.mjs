@@ -118,6 +118,7 @@ export function publicUser(user) {
     role: user.role,
     vipLevel: user.vip_level,
     referralCode: user.referral_code,
+    country: user.country || 'BF',
     totalInvested: user.total_invested,
     teamSize: teamCount,
     createdAt: user.created_at,

@@ -4,6 +4,7 @@ export type User = {
   fullName: string;
   phone: string;
   email: string | null;
+  country: string;
   role: 'user' | 'admin';
   vipLevel: number;
   referralCode: string;
