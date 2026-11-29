@@ -43,6 +43,7 @@ const TITLES: Record<string, string> = {
   '/parametres': 'Paramètres',
   '/bonus': 'Bonus chance',
   '/support': 'Service client',
+  '/groupe': 'Rejoindre le groupe',
   '/admin': 'Administration',
 };
 

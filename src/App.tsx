@@ -16,6 +16,7 @@ import Admin from './pages/Admin';
 import {
   BonusPage,
   FundsPage,
+  JoinGroupPage,
   MyMachinesPage,
   NotFound,
   NotificationsPage,
@@ -68,6 +69,7 @@ export default function App() {
         <Route path="/transactions" element={<FundsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/support" element={<SupportPage />} />
+        <Route path="/groupe" element={<JoinGroupPage />} />
         <Route path="/admin" element={<Admin />} />
       </Route>
 

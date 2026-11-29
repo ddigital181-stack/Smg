@@ -5,6 +5,7 @@ import {
   Bell,
   CheckCheck,
   Coins,
+  Copy,
   Cpu,
   Dices,
   FileText,
@@ -14,6 +15,7 @@ import {
   LogOut,
   Save,
   ShieldCheck,
+  Users,
 } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Notice, Progress, Select, Spinner } from '../components/ui';
 import { useToast } from '../components/Toast';
@@ -706,6 +708,81 @@ export function SupportPage() {
               </details>
             ))}
           </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+export function JoinGroupPage() {
+  const { user } = useAuth();
+  const { push } = useToast();
+  const [copied, setCopied] = useState(false);
+
+  if (!user) return <Spinner />;
+
+  const invite = `${window.location.origin}/inscription?ref=${user.referralCode}`;
+  const steps = [
+    'Copiez votre invitation et partagez-la à vos contacts.',
+    'Demandez le lien du groupe officiel via le service client.',
+    `Présentez-vous dans le groupe avec votre identifiant ${user.publicId}.`,
+    'Suivez les annonces officielles dans vos notifications.',
+  ];
+
+  async function copyInvite() {
+    try {
+      await navigator.clipboard.writeText(invite);
+      setCopied(true);
+      push('Invitation copiée.', 'success');
+      window.setTimeout(() => setCopied(false), 2200);
+    } catch {
+      push('Copie impossible — sélectionnez le lien manuellement.', 'error');
+    }
+  }
+
+  return (
+    <div className="stack">
+      <Head title="Rejoindre le groupe" sub="Communauté officielle des membres SMG." back="/moi" />
+      <div className="grid-2">
+        <Card title="Votre invitation" icon={<Users size={15} />}>
+          <div className="stack-sm">
+            <div className="list-row">
+              <div className="list-main">
+                <div className="list-sub">Code de parrainage</div>
+                <div className="list-title">{user.referralCode}</div>
+              </div>
+              <div className="list-amount">{user.publicId}</div>
+            </div>
+            <div className="me-link-box">
+              <span className="me-link-label">Lien d'invitation</span>
+              <span className="me-link-value">{invite}</span>
+            </div>
+            <Button variant="cyan" block icon={copied ? <CheckCheck size={15} /> : <Copy size={15} />} onClick={() => void copyInvite()}>
+              {copied ? 'Invitation copiée' : "Copier l'invitation"}
+            </Button>
+            <Notice tone="info">
+              Le lien d'accès au groupe officiel est transmis par le service client après vérification de votre compte.
+            </Notice>
+            <Link to="/support" className="btn btn-ghost btn-block">
+              Contacter le service client
+            </Link>
+          </div>
+        </Card>
+
+        <Card title="Comment rejoindre" icon={<ShieldCheck size={15} />}>
+          <div className="list">
+            {steps.map((step, index) => (
+              <div className="list-row" key={step}>
+                <div className="list-main">
+                  <div className="list-sub">Étape {index + 1}</div>
+                  <div className="list-title">{step}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <Link to="/notifications" className="btn btn-ghost btn-block" style={{ marginTop: 12 }}>
+            Voir mes notifications
+          </Link>
         </Card>
       </div>
     </div>

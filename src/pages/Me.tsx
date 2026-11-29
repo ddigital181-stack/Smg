@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useSearchParams } from 'react-router-dom';
 import {
-  BadgeCheck,
   Bell,
+  Check,
+  ChevronRight,
   Copy,
   Gift,
   Headphones,
@@ -13,54 +13,91 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
-import { Badge, Card, Notice, Progress, Spinner, StatCard } from '../components/ui';
+import { Badge, Progress, Spinner, StatCard } from '../components/ui';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { fcfa, initials, money } from '../lib/format';
 
-const MENU = [
-  { to: '/support', label: 'Rejoindre le groupe', icon: <Users size={16} />, hint: 'Communauté officielle' },
-  { to: '/mes-machines', label: 'Mes machines', icon: <Sparkles size={16} />, hint: 'Parc actif et cycles' },
-  { to: '/bonus', label: 'Bonus chance', icon: <Gift size={16} />, hint: 'Bonus quotidien simulé' },
-  { to: '/transactions', label: 'Détails des fonds', icon: <Wallet size={16} />, hint: 'Tous les mouvements' },
-  { to: '/informations', label: 'Informations personnelles', icon: <IdCard size={16} />, hint: 'Nom, téléphone, e-mail' },
-  { to: '/compte-portefeuille', label: 'Compte portefeuille', icon: <BadgeCheck size={16} />, hint: 'Coordonnées de retrait' },
-  { to: '/parametres', label: 'Paramètres', icon: <Settings size={16} />, hint: 'Mot de passe et session' },
-  { to: '/support', label: 'Service client', icon: <Headphones size={16} />, hint: 'Aide et FAQ' },
+type MenuEntry = { to: string; label: string; hint: string; icon: ReactNode };
+
+const MENU: MenuEntry[] = [
+  { to: '/groupe', label: 'Rejoindre le groupe', hint: 'Communauté officielle', icon: <UserPlus size={17} /> },
+  { to: '/mes-machines', label: 'Mes machines', hint: 'Parc actif et cycles', icon: <Sparkles size={17} /> },
+  { to: '/bonus', label: 'Bonus chance', hint: 'Bonus quotidien simulé', icon: <Gift size={17} /> },
+  { to: '/transactions', label: 'Détails des fonds', hint: 'Tous les mouvements', icon: <Wallet size={17} /> },
+  { to: '/informations', label: 'Informations personnelles', hint: 'Nom, téléphone et e-mail', icon: <IdCard size={17} /> },
+  { to: '/compte-portefeuille', label: 'Compte portefeuille', hint: 'Coordonnées de retrait', icon: <ShieldCheck size={17} /> },
+  { to: '/parametres', label: 'Paramètres', hint: 'Mot de passe et session', icon: <Settings size={17} /> },
+  { to: '/support', label: 'Service client', hint: 'Aide et FAQ', icon: <Headphones size={17} /> },
 ];
+
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* on retombe sur la méthode historique ci-dessous */
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.top = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    area.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 export default function Me() {
   const { user, dashboard, logout, refresh } = useAuth();
   const { push } = useToast();
-  const [params] = useSearchParams();
   const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
   if (!user || !dashboard) return <Spinner />;
 
   const { vip, wallet, stats } = dashboard;
   const referralLink = `${window.location.origin}/inscription?ref=${user.referralCode}`;
-  const highlight = params.get('menu');
 
   async function copyLink() {
-    try {
-      await navigator.clipboard.writeText(referralLink);
-      setCopied(true);
-      push('Lien de parrainage copié.', 'success');
-      setTimeout(() => setCopied(false), 2200);
-    } catch {
+    const ok = await copyToClipboard(referralLink);
+    if (!ok) {
       push('Copie impossible — sélectionnez le lien manuellement.', 'error');
+      return;
     }
+    setCopied(true);
+    push('Lien de parrainage copié.', 'success');
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setCopied(false), 2400);
   }
 
   return (
-    <div className="stack">
+    <div className="stack me-page">
       <section className="profile-hero">
         <div className="profile-top">
           <div className="avatar avatar-lg">{initials(user.fullName)}</div>
@@ -114,64 +151,102 @@ export default function Me() {
         <StatCard label="Notifications" value={String(stats.unreadNotifications)} icon={<Bell size={13} />} sub="Non lues" />
       </div>
 
-      <Card title="Mon code de parrainage" icon={<ShieldCheck size={15} />}>
-        <div className="referral-box">
-          <div>
-            <div className="referral-code">{user.referralCode}</div>
-            <div className="muted small">Partagez ce lien pour agrandir votre équipe.</div>
+      {/* ---------- CARTE 1 : code de parrainage ---------- */}
+      <section className="me-panel me-ref-panel" aria-labelledby="me-ref-title">
+        <header className="me-panel-head">
+          <span className="me-badge-icon" aria-hidden="true">
+            <ShieldCheck size={21} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h2 className="me-panel-title" id="me-ref-title">
+              Mon code de parrainage
+            </h2>
+            <p className="me-panel-sub">Partagez ce lien pour agrandir votre équipe</p>
           </div>
-          <button type="button" className="btn btn-cyan btn-sm" onClick={() => void copyLink()}>
-            <Copy size={14} /> {copied ? 'Copié' : 'Copier le lien'}
-          </button>
-        </div>
-        <div className="link-pill">{referralLink}</div>
-      </Card>
+        </header>
 
-      <Card title="Mon compte" icon={<Settings size={15} />}>
-        <div className="menu-list">
+        <div className="me-code-box">
+          <span className="me-code-label">Code personnel</span>
+          <strong className="me-code-value">{user.referralCode}</strong>
+        </div>
+
+        <button
+          type="button"
+          className={`me-copy-btn ${copied ? 'is-copied' : ''}`.trim()}
+          onClick={() => void copyLink()}
+          aria-label="Copier le lien de parrainage"
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copied ? 'Lien copié' : 'Copier le lien'}
+        </button>
+
+        <div className="me-link-box">
+          <span className="me-link-label">Lien d'inscription complet</span>
+          <a className="me-link-value" href={referralLink}>
+            {referralLink}
+          </a>
+        </div>
+      </section>
+
+      {/* ---------- CARTE 2 : mon compte ---------- */}
+      <section className="me-panel me-account-panel" aria-labelledby="me-account-title">
+        <header className="me-panel-head">
+          <span className="me-badge-icon" aria-hidden="true">
+            <Settings size={20} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h2 className="me-panel-title" id="me-account-title">
+              Mon compte
+            </h2>
+            <p className="me-panel-sub">Tous vos raccourcis, une ligne par menu</p>
+          </div>
+        </header>
+
+        <nav className="me-menu" aria-label="Menus du compte">
           {MENU.map((item) => (
-            <Link
-              key={item.label + item.to}
-              to={item.to}
-              className={`menu-item ${highlight === item.to ? 'menu-item-active' : ''}`}
-            >
-              <span className="menu-icon">{item.icon}</span>
-              <span className="menu-main">
-                <span className="menu-label">{item.label}</span>
-                <span className="menu-hint">{item.hint}</span>
+            <Link key={item.to} to={item.to} className="me-menu-row">
+              <span className="me-menu-icon" aria-hidden="true">
+                {item.icon}
               </span>
-              <span className="menu-arrow">›</span>
+              <span className="me-menu-text">
+                <span className="me-menu-title">{item.label}</span>
+                <span className="me-menu-desc">{item.hint}</span>
+              </span>
+              <span className="me-menu-arrow" aria-hidden="true">
+                <ChevronRight size={18} />
+              </span>
             </Link>
           ))}
+
           {user.role === 'admin' && (
-            <Link to="/admin" className="menu-item">
-              <span className="menu-icon">
-                <ShieldCheck size={16} />
+            <Link to="/admin" className="me-menu-row">
+              <span className="me-menu-icon" aria-hidden="true">
+                <ShieldCheck size={17} />
               </span>
-              <span className="menu-main">
-                <span className="menu-label">Espace administrateur</span>
-                <span className="menu-hint">Gestion complète de la plateforme</span>
+              <span className="me-menu-text">
+                <span className="me-menu-title">Espace administrateur</span>
+                <span className="me-menu-desc">Gestion complète de la plateforme</span>
               </span>
-              <span className="menu-arrow">›</span>
+              <span className="me-menu-arrow" aria-hidden="true">
+                <ChevronRight size={18} />
+              </span>
             </Link>
           )}
-          <button type="button" className="menu-item menu-item-danger" onClick={() => void logout()}>
-            <span className="menu-icon">
-              <LogOut size={16} />
-            </span>
-            <span className="menu-main">
-              <span className="menu-label">Déconnexion</span>
-              <span className="menu-hint">Fermer la session en cours</span>
-            </span>
-            <span className="menu-arrow">›</span>
-          </button>
-        </div>
-      </Card>
 
-      <Notice tone="info">
-        Vos données sont cloisonnées : chaque requête est filtrée par l'identifiant de session, aucun compte ne peut lire
-        les informations d'un autre utilisateur.
-      </Notice>
+          <button type="button" className="me-menu-row is-danger" onClick={() => void logout()}>
+            <span className="me-menu-icon" aria-hidden="true">
+              <LogOut size={17} />
+            </span>
+            <span className="me-menu-text">
+              <span className="me-menu-title">Déconnexion</span>
+              <span className="me-menu-desc">Fermer la session en cours</span>
+            </span>
+            <span className="me-menu-arrow" aria-hidden="true">
+              <ChevronRight size={18} />
+            </span>
+          </button>
+        </nav>
+      </section>
     </div>
   );
 }
