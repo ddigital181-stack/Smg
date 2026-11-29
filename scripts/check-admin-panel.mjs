@@ -162,7 +162,11 @@ try {
   const catalog = await api('/api/machines', { cookie: investorCookie });
   const starter = (catalog.body?.items || catalog.body?.machines || []).find((row) => row.code === 'V0');
   check('catalogue machines accessible', Boolean(starter), `statut ${catalog.status}`);
-  const purchase = await api(`/api/machines/${starter?.id}/purchase`, { method: 'POST', body: {}, cookie: investorCookie });
+  const purchase = await api(`/api/machines/${starter?.id}/purchase`, {
+    method: 'POST',
+    body: { idempotencyKey: `check-panel-${Date.now()}` },
+    cookie: investorCookie,
+  });
   check('achat de machine par le membre', purchase.status < 400, `statut ${purchase.status} ${JSON.stringify(purchase.body)}`);
 
   // --- Promotion des investisseurs ----------------------------------------
