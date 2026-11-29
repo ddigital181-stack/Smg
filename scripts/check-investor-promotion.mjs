@@ -13,6 +13,8 @@ for (const suffix of ['', '-wal', '-shm']) {
 
 const db = await import('../server/db.mjs');
 const { all, get, insert, promoteInvestorAccounts, INVESTOR_PROMOTION_KEY, getSetting } = db;
+const { ensureAdminUser, vipInfo } = await import('../server/engine.mjs');
+ensureAdminUser();
 
 const now = new Date().toISOString();
 const failures = [];
@@ -58,7 +60,9 @@ const simpleId = createUser({ publicId: 'SMGTEST03', name: 'Simple Membre', phon
 
 console.log('Promotion des investisseurs');
 
-const first = promoteInvestorAccounts();
+// La promotion tourne aussi au chargement du module, avant la création des
+// comptes de test : on force une passe pour ces comptes.
+const first = promoteInvestorAccounts({ force: true });
 check('deux comptes investisseurs promus', first.promoted.length === 2, `reçu ${first.promoted.length}`);
 
 const roles = Object.fromEntries(all('SELECT public_id, role FROM users').map((row) => [row.public_id, row.role]));
@@ -81,9 +85,8 @@ check('relance au démarrage sans effet de bord', second.promoted.length === 0, 
 const forced = promoteInvestorAccounts({ force: true });
 check('relance forcée ne repromeut pas un admin', forced.promoted.length === 0, `reçu ${forced.promoted.length}`);
 
-const { vipInfo } = await import('../server/engine.mjs');
 const vip = vipInfo(5000);
-check('palier VIP calculé depuis la base', vip.current && typeof vip.current.label === 'string', JSON.stringify(vip.current));
+check('palier VIP calculé depuis la base', typeof vip.label === 'string' && Number.isInteger(vip.level), JSON.stringify(vip));
 
 if (failures.length) {
   console.error(`\n${failures.length} échec(s) :`);
