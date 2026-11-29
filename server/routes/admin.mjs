@@ -54,8 +54,23 @@ router.get('/users', (req, res) => {
       (SELECT COUNT(*) FROM teams t WHERE t.root_user_id = u.id) AS team_size
     FROM users u LEFT JOIN wallets w ON w.user_id = u.id`;
   if (search) {
-    sql += ' WHERE u.full_name LIKE ? OR u.phone LIKE ? OR u.public_id LIKE ?';
-    params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    const digits = search.replace(/\D/g, '');
+    const terms = new Set([search]);
+    if (digits) {
+      terms.add(digits);
+      if (digits.length === 8) {
+        terms.add(`0${digits}`);
+        terms.add(`226${digits}`);
+      }
+      if (digits.length === 9 && digits.startsWith('0')) terms.add(digits.slice(1));
+      if (digits.length === 11 && digits.startsWith('226')) terms.add(digits.slice(3));
+    }
+    const clauses = [];
+    for (const term of terms) {
+      clauses.push('u.full_name LIKE ? OR u.phone LIKE ? OR u.public_id LIKE ?');
+      params.push(`%${term}%`, `%${term}%`, `%${term}%`);
+    }
+    sql += ` WHERE (${clauses.join(' OR ')})`;
   }
   sql += ' ORDER BY u.created_at DESC LIMIT 200';
   const items = all(sql, params).map((row) => ({
