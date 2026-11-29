@@ -94,7 +94,7 @@ try {
     },
   });
   check('inscription du compte investisseur', registered.status === 201 && Boolean(registered.cookie), `statut ${registered.status} ${JSON.stringify(registered.body)}`);
-  const investorCookie = registered.cookie;
+  let investorCookie = registered.cookie;
   const investor = registered.body?.user;
   check('compte créé avec le rôle user', investor?.role === 'user', `rôle ${investor?.role}`);
 
@@ -151,6 +151,9 @@ try {
   const blockedSession = await api('/api/auth/me', { cookie: investorCookie });
   check('blocage de compte appliqué', blocked.status === 200 && blockedSession.status === 401, `statut ${blocked.status}/${blockedSession.status}`);
   await api(`/api/admin/users/${foundUser?.id}`, { method: 'PATCH', body: { isBlocked: false }, cookie: adminCookie });
+  const relogin = await api('/api/auth/login', { method: 'POST', body: { phone: '22670111222', password: 'Test@2026' } });
+  check('reconnexion possible après déblocage', relogin.status === 200 && Boolean(relogin.cookie), `statut ${relogin.status}`);
+  investorCookie = relogin.cookie;
 
   const selfDemote = await api(`/api/admin/users/${adminId}`, { method: 'PATCH', body: { role: 'user' }, cookie: adminCookie });
   check('auto-rétrogradation bloquée', selfDemote.status === 400 && selfDemote.body?.code === 'SELF_DEMOTE', `statut ${selfDemote.status} ${selfDemote.body?.code}`);
