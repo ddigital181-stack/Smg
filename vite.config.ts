@@ -1,8 +1,9 @@
-
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-export default defineConfig({
+// Le site est publié sur GitHub Pages sous /Smg/. En développement, la racine
+// est utilisée pour que les aperçus locaux fonctionnent sans préfixe.
+export default defineConfig(({ command }) => ({
   plugins: [react()],
-  base: '/Smg/',
-});
+  base: command === 'build' ? '/Smg/' : '/',
+}));

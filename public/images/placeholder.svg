@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="SMG — visuel indisponible">
+  <rect width="800" height="600" fill="#eef2ef"/>
+  <g fill="none" stroke="#9db3a5" stroke-width="10" stroke-linejoin="round">
+    <rect x="230" y="210" width="340" height="200" rx="8" fill="#f7faf8"/>
+    <path d="M230 310h340M315 210v200M400 210v200M485 210v200M230 260h340M230 360h340"/>
+  </g>
+  <text x="400" y="490" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="26" fill="#5d7268">SMG · visuel indisponible</text>
+</svg>
