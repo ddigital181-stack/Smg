@@ -326,6 +326,37 @@ function seedMachines() {
   });
 }
 
+function ensureColumn(table, column, definition) {
+  const columns = all(`PRAGMA table_info(${table})`);
+  if (!columns.some((entry) => entry.name === column)) {
+    db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+/** Colonnes et tables nécessaires à l'automatisation des paiements. */
+function migratePayments() {
+  for (const table of ['deposits', 'withdrawals']) {
+    ensureColumn(table, 'provider', 'TEXT');
+    ensureColumn(table, 'provider_ref', 'TEXT');
+    ensureColumn(table, 'provider_status', 'TEXT');
+    ensureColumn(table, 'payment_url', 'TEXT');
+    ensureColumn(table, 'provider_error', 'TEXT');
+    ensureColumn(table, 'synced_at', 'TEXT');
+  }
+  db.run(`CREATE TABLE IF NOT EXISTS payment_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    event_id TEXT NOT NULL UNIQUE,
+    reference TEXT,
+    kind TEXT,
+    status TEXT,
+    payload TEXT,
+    created_at TEXT NOT NULL
+  );`);
+  db.run('CREATE INDEX IF NOT EXISTS idx_payment_events_reference ON payment_events(reference)');
+}
+
+migratePayments();
 seedMachines();
 flush();
 
