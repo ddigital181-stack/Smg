@@ -134,6 +134,10 @@ export type Deposit = {
   note: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  provider?: string | null;
+  providerStatus?: string | null;
+  paymentUrl?: string | null;
+  providerError?: string | null;
 };
 
 export type Withdrawal = {
@@ -148,6 +152,31 @@ export type Withdrawal = {
   note: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  provider?: string | null;
+  providerStatus?: string | null;
+  providerError?: string | null;
+};
+
+export type PaymentInfo = {
+  automated: boolean;
+  mode: 'sandbox' | 'live' | 'simulated';
+  provider: string;
+  country: string;
+  currency: string;
+  automatedMethods: string[];
+  methodLabels: Record<string, string>;
+};
+
+export type PaymentIntentResult = {
+  reference: string;
+  amount: number;
+  status: string;
+  automated: boolean;
+  mode: string;
+  providerStatus?: string | null;
+  checkoutUrl?: string | null;
+  instructions?: string | null;
+  message?: string | null;
 };
 
 export type TeamMember = {
