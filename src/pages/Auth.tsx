@@ -36,7 +36,8 @@ export function Login() {
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError('');
-    if (phone.replace(/\D/g, '').length < 8) {
+    const identifier = phone.trim();
+    if (!/^[A-Za-z]/.test(identifier) && identifier.replace(/\D/g, '').length < 8) {
       setError('Saisissez un numéro de téléphone valide.');
       return;
     }
@@ -58,12 +59,11 @@ export function Login() {
   return (
     <AuthFrame title="Connexion" subtitle="Accédez à votre tableau de bord SMG.">
       <form className="form-grid" onSubmit={onSubmit}>
-        <Field label="Numéro de téléphone">
+        <Field label="Numéro de téléphone ou identifiant">
           <Input
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel"
-            placeholder="Ex. 70 12 34 56"
+            type="text"
+            autoComplete="username"
+            placeholder="Ex. 70 12 34 56 ou SMG123456"
             value={phone}
             onChange={(event) => setPhone(event.target.value)}
             required
