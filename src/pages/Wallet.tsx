@@ -7,8 +7,10 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
+  ExternalLink,
   Landmark,
   RefreshCw,
+  ShieldCheck,
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, Select, Spinner, StatCard } from '../components/ui';
@@ -24,13 +26,14 @@ import {
   STATUS_LABELS,
   TRANSACTION_LABELS,
 } from '../lib/format';
-import type { Deposit, PayoutAccount, Transaction, Wallet, Withdrawal } from '../lib/types';
+import type { Deposit, PayoutAccount, PaymentInfo, PaymentIntentResult, Transaction, Wallet, Withdrawal } from '../lib/types';
 
 type WalletResponse = {
   wallet: Wallet;
   deposits: Deposit[];
   withdrawals: Withdrawal[];
   payoutAccount: PayoutAccount | null;
+  payment?: PaymentInfo;
 };
 
 const METHODS = ['orange_money', 'moov_money', 'wave', 'virement'];
@@ -49,6 +52,12 @@ export default function WalletPage() {
   const [depositOpen, setDepositOpen] = useState(params.get('action') === 'deposit');
   const [withdrawOpen, setWithdrawOpen] = useState(params.get('action') === 'withdraw');
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState<string | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<{
+    reference: string;
+    url: string | null;
+    message: string;
+  } | null>(null);
 
   const [depositForm, setDepositForm] = useState({ amount: '', method: 'orange_money', phone: '' });
   const [withdrawForm, setWithdrawForm] = useState({
@@ -123,8 +132,27 @@ export default function WalletPage() {
     }
     setBusy(true);
     try {
-      await api.post('/api/wallet/deposit', { ...depositForm, amount });
-      push('Demande de recharge enregistrée — en attente de validation.', 'success');
+      const result = await api.post<PaymentIntentResult>('/api/wallet/deposit', { ...depositForm, amount });
+      if (result.checkoutUrl) {
+        setPendingPayment({
+          reference: result.reference,
+          url: result.checkoutUrl,
+          message: result.instructions || 'Finalisez le paiement sur la page sécurisée AlphaPay.',
+        });
+        push('Paiement initié — finalisez-le sur la page AlphaPay.', 'success');
+      } else if (result.automated) {
+        setPendingPayment({
+          reference: result.reference,
+          url: null,
+          message:
+            result.instructions ||
+            'Une demande de paiement a été envoyée sur votre téléphone. Validez-la avec votre code mobile money.',
+        });
+        push('Demande envoyée sur votre téléphone.', 'success');
+      } else {
+        setPendingPayment(null);
+        push('Demande de recharge enregistrée — validation par un administrateur.', 'success');
+      }
       setDepositForm({ amount: '', method: 'orange_money', phone: '' });
       closeModals();
       setTab('deposits');
@@ -134,6 +162,32 @@ export default function WalletPage() {
       push(errorMessage(err), 'error');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function syncPayment(kind: 'deposit' | 'withdrawal', id: number) {
+    const key = `${kind === 'deposit' ? 'd' : 'w'}${id}`;
+    setSyncing(key);
+    try {
+      const path =
+        kind === 'deposit' ? `/api/wallet/deposit/${id}/sync` : `/api/wallet/withdrawal/${id}/sync`;
+      const result = await api.post<{ status: string; message?: string | null }>(path, {});
+      const settled = result.status === 'approved' || result.status === 'paid';
+      push(
+        result.message ||
+          (settled
+            ? 'Paiement confirmé — votre solde a été mis à jour.'
+            : result.status === 'rejected'
+              ? 'Paiement non abouti — la demande a été annulée.'
+              : 'Paiement toujours en attente chez le fournisseur.'),
+        settled ? 'success' : result.status === 'rejected' ? 'error' : 'info',
+      );
+      await load();
+      await refresh();
+    } catch (err) {
+      push(errorMessage(err), 'error');
+    } finally {
+      setSyncing(null);
     }
   }
 
@@ -153,8 +207,13 @@ export default function WalletPage() {
     }
     setBusy(true);
     try {
-      await api.post('/api/wallet/withdraw', { ...withdrawForm, amount });
-      push('Demande de retrait enregistrée — en attente de traitement.', 'success');
+      const result = await api.post<PaymentIntentResult>('/api/wallet/withdraw', { ...withdrawForm, amount });
+      push(
+        result.automated
+          ? 'Retrait envoyé au fournisseur — suivez son statut ci-dessous.'
+          : 'Demande de retrait enregistrée — validation par un administrateur.',
+        'success',
+      );
       setWithdrawForm((current) => ({ ...current, amount: '' }));
       closeModals();
       setTab('withdrawals');
@@ -182,6 +241,36 @@ export default function WalletPage() {
       </div>
 
       {error && <Notice>{error}</Notice>}
+
+      {data?.payment && (
+        <Notice>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <ShieldCheck size={15} />
+            {data.payment.automated
+              ? `Paiements automatisés via ${data.payment.provider} (${data.payment.mode === 'live' ? 'production' : 'sandbox'}) — Orange Money et Moov Money.`
+              : 'Paiements automatisés non configurés : recharges et retraits restent validés par un administrateur. Aucun débit automatique.'}
+          </span>
+        </Notice>
+      )}
+
+      {pendingPayment && (
+        <Notice>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong>Recharge {pendingPayment.reference} en attente de paiement</strong>
+            <span>{pendingPayment.message}</span>
+            {pendingPayment.url && (
+              <a
+                href={pendingPayment.url}
+                target="_blank"
+                rel="noreferrer"
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
+              >
+                Ouvrir la page de paiement AlphaPay <ExternalLink size={13} />
+              </a>
+            )}
+          </div>
+        </Notice>
+      )}
 
       <section className="wallet-hero">
         <div className="wallet-hero-top">
@@ -269,6 +358,30 @@ export default function WalletPage() {
                       {METHOD_LABELS[deposit.method] || deposit.method} · {deposit.phone} · {formatDate(deposit.createdAt)}
                     </div>
                     <div className="list-sub">Réf. {deposit.reference}{deposit.note ? ` · ${deposit.note}` : ''}</div>
+                    {deposit.status === 'pending' && deposit.provider === 'alphapay' && (
+                      <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={syncing === `d${deposit.id}`}
+                          icon={<RefreshCw size={13} />}
+                          onClick={() => void syncPayment('deposit', deposit.id)}
+                        >
+                          Vérifier le paiement
+                        </Button>
+                        {deposit.paymentUrl && (
+                          <a
+                            href={deposit.paymentUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="badge badge-cyan"
+                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                          >
+                            Page de paiement <ExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
@@ -298,6 +411,19 @@ export default function WalletPage() {
                     <div className="list-sub">
                       {formatDate(withdrawal.createdAt)} · Réf. {withdrawal.reference}
                     </div>
+                    {withdrawal.status === 'pending' && withdrawal.provider === 'alphapay' && (
+                      <div style={{ marginTop: 8 }}>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          loading={syncing === `w${withdrawal.id}`}
+                          icon={<RefreshCw size={13} />}
+                          onClick={() => void syncPayment('withdrawal', withdrawal.id)}
+                        >
+                          Vérifier le paiement
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))}
