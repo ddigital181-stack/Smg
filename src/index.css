@@ -1475,11 +1475,13 @@ button {
   grid-template-columns: 236px minmax(0, 1fr);
   gap: 28px;
   align-items: start;
+  min-width: 0;
 }
 
 .account-nav {
   position: sticky;
   top: 96px;
+  min-width: 0;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -1514,6 +1516,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
 .account-nav nav a {
@@ -2097,11 +2100,9 @@ button {
 
   .account-nav nav {
     flex-direction: row;
+    flex-wrap: wrap;
     gap: 6px;
-    overflow-x: auto;
-    padding-bottom: 4px;
-    margin-inline: -4px;
-    padding-inline: 4px;
+    max-width: 100%;
   }
 
   .account-nav nav a {
