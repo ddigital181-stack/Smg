@@ -12,6 +12,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Badge, Card, Empty, Progress, Spinner, StatCard } from '../components/ui';
+import MachineArt from '../components/MachineArt';
 import { useAuth } from '../context/AuthContext';
 import { fcfa, formatDate, initials, money, signedFcfa } from '../lib/format';
 
@@ -31,6 +32,9 @@ export default function Home() {
   return (
     <div className="stack">
       <section className="hero">
+        <div className="hero-art" aria-hidden="true">
+          <MachineArt variant="orbit" accent="#00D9F5" />
+        </div>
         <div className="hero-top">
           <div className="avatar">{initials(user.fullName)}</div>
           <div style={{ minWidth: 0 }}>

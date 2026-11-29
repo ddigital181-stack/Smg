@@ -12,6 +12,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { Badge, Button, Card, Empty, Modal, Notice, Progress, Spinner } from '../components/ui';
+import MachineArt from '../components/MachineArt';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { api, errorMessage, newIdempotencyKey } from '../lib/api';
@@ -27,6 +28,7 @@ const ICONS: Record<string, string> = {
   core: '◍',
   nexus: '✧',
 };
+void ICONS;
 
 export default function Machines() {
   const { refresh, user } = useAuth();
@@ -130,7 +132,7 @@ export default function Machines() {
           return (
             <article key={machine.id} className="machine-card" style={{ ['--accent' as string]: machine.accent }}>
               <div className="machine-visual">
-                <span className="machine-glyph">{ICONS[machine.icon] || ICONS.cpu}</span>
+                <MachineArt variant={machine.icon} accent={machine.accent} />
                 <span className="machine-code">{machine.code}</span>
                 <div className="machine-glow" />
               </div>
