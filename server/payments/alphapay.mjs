@@ -200,6 +200,35 @@ export async function verifyPayout(providerId) {
   return { status: data.status || 'PENDING', raw: data };
 }
 
+/**
+ * Vérifie la clé API et la connectivité (lecture seule, aucun mouvement de fonds).
+ * Utilisé par le panneau admin pour valider la configuration.
+ */
+export async function testConnection() {
+  const config = paymentConfig();
+  if (!config.apiKey) {
+    throw new PaymentProviderError("Aucune clé API AlphaPay n'est enregistrée.", { code: 'NOT_CONFIGURED' });
+  }
+
+  const data = await call(`/networks/?country=${encodeURIComponent(config.country)}`);
+  const list = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.results)
+      ? data.results
+      : Array.isArray(data?.networks)
+        ? data.networks
+        : [];
+
+  return {
+    ok: true,
+    mode: config.mode,
+    country: config.country,
+    currency: config.currency,
+    message: `Connexion AlphaPay établie en mode ${config.mode === 'sandbox' ? 'sandbox' : 'production'} (${config.country}).`,
+    networks: list.map((item) => item?.code || item?.name).filter(Boolean).slice(0, 12),
+  };
+}
+
 /** Normalise un statut fournisseur vers nos statuts internes. */
 export function normalizeStatus(status) {
   const value = String(status || '').toUpperCase();
