@@ -526,10 +526,14 @@ router.patch('/settings', (req, res) => {
 /* ------------------------------------------------------------------ */
 
 function withWebhookUrl(req, config) {
-  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https')
+  const host = req.get('host') || '';
+  const forwarded = String(req.get('x-forwarded-proto') || '')
     .split(',')[0]
     .trim();
-  const host = req.get('host');
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host);
+  // Une URL de webhook doit être publique et en HTTPS : le proxy interne peut
+  // annoncer http, on normalise donc hors environnement local.
+  const proto = isLocal ? forwarded || 'http' : 'https';
   return { ...config, webhookUrl: host ? `${proto}://${host}/api/payments/webhook` : null };
 }
 
