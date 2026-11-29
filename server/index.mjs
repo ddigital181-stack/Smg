@@ -5,15 +5,25 @@ import './db.mjs';
 import authRoutes from './routes/auth.mjs';
 import userRoutes from './routes/user.mjs';
 import adminRoutes from './routes/admin.mjs';
+import paymentWebhook from './routes/payments.mjs';
 import { ApiError, ensureAdminUser } from './engine.mjs';
 
 const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
+
+// Webhook AlphaPay : corps brut obligatoire pour la signature HMAC,
+// monté AVANT express.json().
+app.use('/api/payments/webhook', express.raw({ type: '*/*', limit: '256kb' }), paymentWebhook);
+
 app.use(express.json({ limit: '200kb' }));
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'smg-platform', time: new Date().toISOString() });
+});
+
+app.get('/api/payments/status', (req, res) => {
+  res.json(paymentSummary());
 });
 
 app.use('/api/auth', authRoutes);

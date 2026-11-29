@@ -23,6 +23,14 @@ import {
   walletSummary,
 } from '../engine.mjs';
 import { bonusStatus, claimDailyBonus } from '../bonus.mjs';
+import { publicPaymentInfo } from '../payments/config.mjs';
+import {
+  paymentSummary,
+  startDeposit,
+  startWithdrawal,
+  syncDeposit,
+  syncWithdrawal,
+} from '../payments/service.mjs';
 import { all, get, insert, run } from '../db.mjs';
 
 const router = express.Router();
@@ -81,6 +89,10 @@ router.get('/transactions', (req, res) => {
   res.json({ items: listTransactions(req.user.id, { type, from, to }) });
 });
 
+router.get('/payments/config', (req, res) => {
+  res.json(publicPaymentInfo());
+});
+
 router.get('/wallet', (req, res) => {
   accrueEarnings(req.user.id);
   res.json({
@@ -89,19 +101,33 @@ router.get('/wallet', (req, res) => {
     deposits: listUserDeposits(req.user.id),
     withdrawals: listUserWithdrawals(req.user.id),
     payoutAccount: getPayoutAccount(req.user.id),
+    payment: paymentSummary(),
   });
 });
 
-router.post('/wallet/deposit', (req, res) => {
-  const { amount, method, phone } = req.body || {};
-  const result = createDeposit(req.user.id, { amount, method, phone });
+// Recharge : push mobile money AlphaPay si la clé API est configurée,
+// sinon la demande reste en attente de validation administrateur.
+router.post('/wallet/deposit', async (req, res) => {
+  const { amount, method, phone, fullName } = req.body || {};
+  const result = await startDeposit(req.user.id, { amount, method, phone, fullName });
   res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
 });
 
-router.post('/wallet/withdraw', (req, res) => {
+router.post('/wallet/deposit/:id/sync', async (req, res) => {
+  const result = await syncDeposit(Number(req.params.id), req.user.id);
+  res.json({ ...result, wallet: walletSummary(req.user.id) });
+});
+
+// Retrait : payout mobile money AlphaPay si configuré, sinon validation admin.
+router.post('/wallet/withdraw', async (req, res) => {
   const { amount, holderName, method, accountNumber, phone } = req.body || {};
-  const result = createWithdrawal(req.user.id, { amount, holderName, method, accountNumber, phone });
+  const result = await startWithdrawal(req.user.id, { amount, holderName, method, accountNumber, phone });
   res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
+});
+
+router.post('/wallet/withdrawal/:id/sync', async (req, res) => {
+  const result = await syncWithdrawal(Number(req.params.id), req.user.id);
+  res.json({ ...result, wallet: walletSummary(req.user.id) });
 });
 
 router.get('/wallet/deposits', (req, res) => {
