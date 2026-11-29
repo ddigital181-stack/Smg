@@ -7,6 +7,7 @@ import userRoutes from './routes/user.mjs';
 import adminRoutes from './routes/admin.mjs';
 import paymentWebhook from './routes/payments.mjs';
 import { ApiError, ensureAdminUser } from './engine.mjs';
+import { paymentSummary } from './payments/service.mjs';
 
 const app = express();
 app.disable('x-powered-by');
