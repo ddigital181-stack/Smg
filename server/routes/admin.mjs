@@ -1,7 +1,18 @@
 import express from 'express';
 import { requireAdmin } from '../auth.mjs';
-import { ApiError, reviewDeposit, reviewWithdrawal } from '../engine.mjs';
-import { all, get, insert, run } from '../db.mjs';
+import { ApiError, recomputeVip, reviewDeposit, reviewWithdrawal } from '../engine.mjs';
+import {
+  INVESTOR_PROMOTION_KEY,
+  all,
+  get,
+  getSetting,
+  getTeamLevels,
+  getVipTiers,
+  insert,
+  promoteInvestorAccounts,
+  run,
+  setSetting,
+} from '../db.mjs';
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -22,6 +33,10 @@ router.get('/stats', (req, res) => {
     pendingWithdrawals: one("SELECT COUNT(*) AS v FROM withdrawals WHERE status = 'pending'"),
     transactions: one('SELECT COUNT(*) AS v FROM transactions'),
     turnover: one("SELECT COALESCE(SUM(ABS(amount)), 0) AS v FROM transactions WHERE type = 'purchase'"),
+    admins: one("SELECT COUNT(*) AS v FROM users WHERE role = 'admin'"),
+    investors: one(
+      'SELECT COUNT(*) AS v FROM users WHERE total_invested > 0 OR EXISTS (SELECT 1 FROM user_machines m WHERE m.user_id = users.id)',
+    ),
   });
 });
 
@@ -336,6 +351,167 @@ router.post('/notifications', (req, res) => {
     ]);
   }
   res.status(201).json({ ok: true });
+});
+
+router.get('/investors', (req, res) => {
+  const items = all(
+    `SELECT u.id, u.public_id, u.full_name, u.phone, u.role, u.vip_level, u.total_invested,
+        (SELECT COUNT(*) FROM user_machines m WHERE m.user_id = u.id) AS machines
+       FROM users u
+      WHERE u.total_invested > 0 OR EXISTS (SELECT 1 FROM user_machines m WHERE m.user_id = u.id)
+      ORDER BY u.total_invested DESC, u.created_at DESC LIMIT 200`,
+  ).map((row) => ({
+    id: row.id,
+    publicId: row.public_id,
+    fullName: row.full_name,
+    phone: row.phone,
+    role: row.role,
+    vipLevel: row.vip_level,
+    totalInvested: row.total_invested,
+    machines: Number(row.machines),
+  }));
+  res.json({ promotedAt: getSetting(INVESTOR_PROMOTION_KEY), items });
+});
+
+router.post('/investors/promote', (req, res) => {
+  const result = promoteInvestorAccounts({ force: true });
+  res.json({
+    count: result.promoted.length,
+    promoted: result.promoted.map((row) => ({ publicId: row.public_id, fullName: row.full_name })),
+  });
+});
+
+router.get('/users/:id', (req, res) => {
+  const id = Number(req.params.id);
+  const row = get(
+    `SELECT u.*, w.balance, w.total_deposited, w.total_withdrawn, w.total_earnings,
+        (SELECT COUNT(*) FROM teams t WHERE t.root_user_id = u.id) AS team_size
+       FROM users u LEFT JOIN wallets w ON w.user_id = u.id WHERE u.id = ?`,
+    [id],
+  );
+  if (!row) throw new ApiError(404, 'Utilisateur introuvable.', 'NOT_FOUND');
+  const payout = get('SELECT * FROM payout_accounts WHERE user_id = ?', [id]);
+  res.json({
+    user: {
+      id: row.id,
+      publicId: row.public_id,
+      fullName: row.full_name,
+      phone: row.phone,
+      email: row.email,
+      role: row.role,
+      vipLevel: row.vip_level,
+      isBlocked: Boolean(row.is_blocked),
+      totalInvested: row.total_invested,
+      teamSize: row.team_size,
+      balance: row.balance || 0,
+      totalDeposited: row.total_deposited || 0,
+      totalWithdrawn: row.total_withdrawn || 0,
+      totalEarnings: row.total_earnings || 0,
+      createdAt: row.created_at,
+    },
+    machines: all('SELECT * FROM user_machines WHERE user_id = ? ORDER BY created_at DESC LIMIT 40', [id]).map(
+      (machine) => ({
+        id: machine.id,
+        code: machine.code,
+        name: machine.name,
+        status: machine.status,
+        earned: machine.earned,
+        pricePaid: machine.price_paid,
+        expiresAt: machine.expires_at,
+      }),
+    ),
+    transactions: all('SELECT * FROM transactions WHERE user_id = ? ORDER BY created_at DESC LIMIT 40', [id]).map(
+      (tx) => ({
+        id: tx.id,
+        userName: row.full_name,
+        publicId: row.public_id,
+        type: tx.type,
+        amount: tx.amount,
+        status: tx.status,
+        reference: tx.reference,
+        description: tx.description,
+        simulated: Boolean(tx.simulated),
+        createdAt: tx.created_at,
+      }),
+    ),
+    deposits: all('SELECT * FROM deposits WHERE user_id = ? ORDER BY created_at DESC LIMIT 20', [id]).map(
+      (deposit) => ({
+        id: deposit.id,
+        userName: row.full_name,
+        publicId: row.public_id,
+        amount: deposit.amount,
+        method: deposit.method,
+        phone: deposit.phone,
+        status: deposit.status,
+        reference: deposit.reference,
+        note: deposit.note,
+        createdAt: deposit.created_at,
+      }),
+    ),
+    withdrawals: all('SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 20', [id]).map(
+      (withdrawal) => ({
+        id: withdrawal.id,
+        userName: row.full_name,
+        publicId: row.public_id,
+        userPhone: row.phone,
+        amount: withdrawal.amount,
+        holderName: withdrawal.holder_name,
+        method: withdrawal.method,
+        accountNumber: withdrawal.account_number,
+        phone: withdrawal.phone,
+        status: withdrawal.status,
+        reference: withdrawal.reference,
+        note: withdrawal.note,
+        createdAt: withdrawal.created_at,
+      }),
+    ),
+    payoutAccount: payout
+      ? {
+          holderName: payout.holder_name,
+          method: payout.method,
+          walletNumber: payout.wallet_number,
+          phone: payout.phone,
+        }
+      : null,
+  });
+});
+
+router.get('/settings', (req, res) => {
+  res.json({
+    vipTiers: getVipTiers(),
+    teamLevels: getTeamLevels(),
+    investorsPromotedAt: getSetting(INVESTOR_PROMOTION_KEY),
+    machines: Number(get('SELECT COUNT(*) AS n FROM machines').n),
+  });
+});
+
+router.patch('/settings', (req, res) => {
+  const body = req.body || {};
+  if (Array.isArray(body.vipTiers)) {
+    const mins = body.vipTiers
+      .map((value) => Math.round(Number(value)))
+      .filter((value) => Number.isFinite(value) && value >= 0);
+    if (mins.length < 2) throw new ApiError(400, 'Au moins deux paliers VIP sont requis.', 'INVALID_TIERS');
+    if (mins[0] !== 0) throw new ApiError(400, 'Le premier palier VIP doit démarrer à 0 FCFA.', 'INVALID_TIERS');
+    for (let index = 1; index < mins.length; index += 1) {
+      if (mins[index] <= mins[index - 1]) {
+        throw new ApiError(400, 'Les seuils VIP doivent être strictement croissants.', 'INVALID_TIERS');
+      }
+    }
+    setSetting('vip_tiers', JSON.stringify(mins));
+    for (const user of all('SELECT id FROM users')) recomputeVip(user.id);
+  }
+  if (Array.isArray(body.teamLevels)) {
+    const rates = body.teamLevels.map((value) => Number(value));
+    if (rates.length < 1 || rates.length > 6) {
+      throw new ApiError(400, 'Entre 1 et 6 niveaux de commission sont acceptés.', 'INVALID_RATES');
+    }
+    if (rates.some((rate) => !Number.isFinite(rate) || rate < 0 || rate > 0.5)) {
+      throw new ApiError(400, 'Chaque commission doit être comprise entre 0 et 50 %.', 'INVALID_RATES');
+    }
+    setSetting('team_levels', JSON.stringify(rates));
+  }
+  res.json({ ok: true, vipTiers: getVipTiers(), teamLevels: getTeamLevels() });
 });
 
 export default router;

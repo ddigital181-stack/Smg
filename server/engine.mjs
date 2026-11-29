@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { all, get, insert, run, tx, VIP_TIERS, TEAM_LEVELS } from './db.mjs';
+import { all, get, insert, run, tx, VIP_TIERS, TEAM_LEVELS, getVipTiers, getTeamLevels } from './db.mjs';
 import { hashPassword, verifyPassword, publicUser } from './auth.mjs';
 
 export class ApiError extends Error {
@@ -49,14 +49,17 @@ export function logActivity(userId, category, title, description, amount = 0) {
 }
 
 export function vipInfo(totalInvested) {
-  let current = VIP_TIERS[0];
+  const tiers = getVipTiers();
+  let current = tiers[0];
   let next = null;
-  for (const tier of VIP_TIERS) {
+  for (const tier of tiers) {
     if (totalInvested >= tier.min) current = tier;
     else if (!next) next = tier;
   }
   const span = next ? next.min - current.min : 0;
-  const progress = next ? Math.min(100, Math.round(((totalInvested - current.min) / span) * 100)) : 100;
+  const progress = next
+    ? Math.min(100, Math.max(0, Math.round(((totalInvested - current.min) / Math.max(1, span)) * 100)))
+    : 100;
   return {
     level: current.level,
     label: current.label,
@@ -195,10 +198,11 @@ export function registerUser({ fullName, phone, password, confirmPassword, refer
     logActivity(userId, 'bonus', 'Bonus de bienvenue', 'Crédit de démonstration offert à l’inscription (simulé)', 5000);
 
     if (referrer) {
+      const levels = getTeamLevels();
       let parent = referrer;
       let level = 1;
-      while (parent && level <= TEAM_LEVELS.length) {
-        const rate = TEAM_LEVELS[level - 1].rate;
+      while (parent && level <= levels.length) {
+        const rate = levels[level - 1].rate;
         insert('INSERT INTO teams (root_user_id, member_id, level, created_at) VALUES (?, ?, ?, ?)', [
           parent.id,
           userId,
@@ -212,7 +216,7 @@ export function registerUser({ fullName, phone, password, confirmPassword, refer
           rate,
           now,
         ]);
-        notify(parent.id, 'Nouveau filleul', `${name} a rejoint votre équipe (niveau ${TEAM_LEVELS[level - 1].label}).`, 'team');
+        notify(parent.id, 'Nouveau filleul', `${name} a rejoint votre équipe (niveau ${levels[level - 1].label}).`, 'team');
         parent = parent.referred_by ? get('SELECT * FROM users WHERE id = ?', [parent.referred_by]) : null;
         level += 1;
       }
@@ -305,10 +309,11 @@ export function purchaseMachine(userId, machineId, idempotencyKey) {
 
     run('UPDATE users SET total_invested = total_invested + ? WHERE id = ?', [machine.price, userId]);
 
+    const levels = getTeamLevels();
     let ancestor = get('SELECT referred_by FROM users WHERE id = ?', [userId]).referred_by;
     let level = 1;
-    while (ancestor && level <= TEAM_LEVELS.length) {
-      const rate = TEAM_LEVELS[level - 1].rate;
+    while (ancestor && level <= levels.length) {
+      const rate = levels[level - 1].rate;
       const commission = Math.round(machine.price * rate);
       if (commission > 0) {
         ensureWallet(ancestor);
@@ -321,10 +326,10 @@ export function purchaseMachine(userId, machineId, idempotencyKey) {
         insert(
           `INSERT INTO transactions (user_id, type, amount, status, reference, description, simulated, created_at)
            VALUES (?, 'referral', ?, 'completed', ?, ?, 1, ?)`,
-          [ancestor, commission, reference('REF'), `Commission niveau ${TEAM_LEVELS[level - 1].label} (simulée)`, stamp],
+          [ancestor, commission, reference('REF'), `Commission niveau ${levels[level - 1].label} (simulée)`, stamp],
         );
-        logActivity(ancestor, 'referral', `Commission niveau ${TEAM_LEVELS[level - 1].label}`, 'Commission de parrainage (simulée)', commission);
-        notify(ancestor, 'Commission de parrainage', `Vous avez reçu ${commission} FCFA (niveau ${TEAM_LEVELS[level - 1].label}).`, 'bonus');
+        logActivity(ancestor, 'referral', `Commission niveau ${levels[level - 1].label}`, 'Commission de parrainage (simulée)', commission);
+        notify(ancestor, 'Commission de parrainage', `Vous avez reçu ${commission} FCFA (niveau ${levels[level - 1].label}).`, 'bonus');
       }
       ancestor = get('SELECT referred_by FROM users WHERE id = ?', [ancestor]).referred_by;
       level += 1;
@@ -662,7 +667,7 @@ export function dashboard(userId) {
 
 export function teamOverview(userId) {
   const user = get('SELECT * FROM users WHERE id = ?', [userId]);
-  const levels = TEAM_LEVELS.map((level) => {
+  const levels = getTeamLevels().map((level) => {
     const count = Number(
       get('SELECT COUNT(*) AS n FROM teams WHERE root_user_id = ? AND level = ?', [userId, level.level]).n,
     );
@@ -702,7 +707,7 @@ export function teamOverview(userId) {
       fullName: row.full_name,
       vipLevel: row.vip_level,
       level: row.level,
-      levelLabel: TEAM_LEVELS[row.level - 1]?.label || '-',
+      levelLabel: getTeamLevels()[row.level - 1]?.label || '-',
       totalInvested: row.total_invested,
       joinedAt: row.created_at,
     })),

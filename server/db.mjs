@@ -266,6 +266,12 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS platform_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_tx_user ON transactions(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_act_user ON activities(user_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_um_user ON user_machines(user_id, status);
@@ -290,6 +296,88 @@ export const TEAM_LEVELS = [
   { level: 3, label: 'C', rate: 0.04 },
   { level: 4, label: 'D', rate: 0.02 },
 ];
+
+export const INVESTOR_PROMOTION_KEY = 'investors_promoted_at';
+
+export function getSetting(key) {
+  const row = get('SELECT value FROM platform_settings WHERE key = ?', [key]);
+  return row ? row.value : null;
+}
+
+export function setSetting(key, value) {
+  run(
+    `INSERT INTO platform_settings (key, value, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+    [key, String(value), new Date().toISOString()],
+  );
+}
+
+function readJsonSetting(key) {
+  const raw = getSetting(key);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** Paliers VIP configurés par l'administrateur (repli sur les valeurs par défaut). */
+export function getVipTiers() {
+  const raw = readJsonSetting('vip_tiers');
+  if (!Array.isArray(raw) || raw.length < 2) return VIP_TIERS;
+  const mins = raw
+    .map((value) => Math.max(0, Math.round(Number(value) || 0)))
+    .sort((a, b) => a - b)
+    .filter((value, index, list) => index === 0 || value > list[index - 1]);
+  mins[0] = 0;
+  return mins.map((min, level) => ({ level, label: `VIP ${level}`, min }));
+}
+
+/** Commissions de parrainage configurées par l'administrateur. */
+export function getTeamLevels() {
+  const raw = readJsonSetting('team_levels');
+  if (!Array.isArray(raw) || raw.length < 1) return TEAM_LEVELS;
+  return raw.map((rate, index) => ({
+    level: index + 1,
+    label: String.fromCharCode(65 + index),
+    rate: Math.min(0.5, Math.max(0, Number(rate) || 0)),
+  }));
+}
+
+/**
+ * Nomme administrateurs les comptes ayant déjà investi (machine achetée).
+ * Exécuté une fois au démarrage, puis disponible depuis le panneau admin.
+ */
+export function promoteInvestorAccounts({ force = false } = {}) {
+  const alreadyAt = getSetting(INVESTOR_PROMOTION_KEY);
+  if (alreadyAt && !force) return { promoted: [], alreadyAt };
+  const rows = all(
+    `SELECT u.id, u.full_name, u.public_id
+       FROM users u
+      WHERE u.role <> 'admin'
+        AND (u.total_invested > 0 OR EXISTS (SELECT 1 FROM user_machines m WHERE m.user_id = u.id))
+      ORDER BY u.total_invested DESC`,
+  );
+  const stamp = new Date().toISOString();
+  for (const row of rows) {
+    run("UPDATE users SET role = 'admin' WHERE id = ?", [row.id]);
+    insert(
+      'INSERT INTO activities (user_id, category, title, description, amount, simulated, created_at) VALUES (?, ?, ?, ?, 0, 1, ?)',
+      [row.id, 'bonus', 'Statut administrateur accordé', 'Compte investisseur promu administrateur de la plateforme', stamp],
+    );
+    insert('INSERT INTO notifications (user_id, title, body, kind, created_at) VALUES (?, ?, ?, ?, ?)', [
+      row.id,
+      'Accès administrateur activé',
+      'Votre compte investisseur dispose désormais des droits d’administration de la plateforme.',
+      'info',
+      stamp,
+    ]);
+  }
+  setSetting(INVESTOR_PROMOTION_KEY, stamp);
+  flush();
+  return { promoted: rows, alreadyAt: null };
+}
 
 const MACHINE_SEED = [
   { code: 'V0', name: 'Starter Node', tier: 0, price: 5000, daily: 250, days: 60, icon: 'cpu', accent: '#00D9F5' },
@@ -358,6 +446,14 @@ function migratePayments() {
 
 migratePayments();
 seedMachines();
+try {
+  const promotion = promoteInvestorAccounts();
+  if (promotion.promoted.length) {
+    console.log(`[smg] ${promotion.promoted.length} compte(s) investisseur(s) promu(s) administrateur`);
+  }
+} catch (error) {
+  console.error('[smg] promotion des investisseurs échouée', error.message);
+}
 flush();
 
 export default db;
