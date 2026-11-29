@@ -173,6 +173,7 @@ export type PaymentIntentResult = {
   status: string;
   automated: boolean;
   mode: string;
+  depositId?: number | null;
   providerStatus?: string | null;
   checkoutUrl?: string | null;
   instructions?: string | null;

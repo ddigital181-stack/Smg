@@ -110,7 +110,10 @@ router.get('/wallet', (req, res) => {
 router.post('/wallet/deposit', async (req, res) => {
   const { amount, method, phone, fullName } = req.body || {};
   const result = await startDeposit(req.user.id, { amount, method, phone, fullName });
-  res.status(201).json({ ...result, wallet: walletSummary(req.user.id) });
+  const row = result?.reference
+    ? get('SELECT id FROM deposits WHERE reference = ?', [result.reference])
+    : null;
+  res.status(201).json({ ...result, depositId: row?.id ?? null, wallet: walletSummary(req.user.id) });
 });
 
 router.post('/wallet/deposit/:id/sync', async (req, res) => {
