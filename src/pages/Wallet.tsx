@@ -7,7 +7,6 @@ import {
   Building2,
   CheckCircle2,
   CreditCard,
-  ExternalLink,
   Landmark,
   RefreshCw,
   ShieldCheck,
@@ -54,9 +53,12 @@ export default function WalletPage() {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
   const [pendingPayment, setPendingPayment] = useState<{
+    depositId: number | null;
     reference: string;
-    url: string | null;
+    amount: number;
+    method: string;
     message: string;
+    status: string;
   } | null>(null);
 
   const [depositForm, setDepositForm] = useState({ amount: '', method: 'orange_money', phone: '' });
@@ -132,23 +134,23 @@ export default function WalletPage() {
     }
     setBusy(true);
     try {
-      const result = await api.post<PaymentIntentResult>('/api/wallet/deposit', { ...depositForm, amount });
-      if (result.checkoutUrl) {
+      const result = await api.post<PaymentIntentResult & { depositId?: number | null }>(
+        '/api/wallet/deposit',
+        { ...depositForm, amount },
+      );
+      const depositId = typeof result.depositId === 'number' ? result.depositId : null;
+      if (result.automated) {
         setPendingPayment({
+          depositId,
           reference: result.reference,
-          url: result.checkoutUrl,
-          message: result.instructions || 'Finalisez le paiement sur la page sécurisée AlphaPay.',
-        });
-        push('Paiement initié — finalisez-le sur la page AlphaPay.', 'success');
-      } else if (result.automated) {
-        setPendingPayment({
-          reference: result.reference,
-          url: null,
+          amount,
+          method: depositForm.method,
           message:
             result.instructions ||
-            'Une demande de paiement a été envoyée sur votre téléphone. Validez-la avec votre code mobile money.',
+            'Une demande de paiement a été envoyée sur votre téléphone. Saisissez votre code mobile money pour confirmer.',
+          status: 'pending',
         });
-        push('Demande envoyée sur votre téléphone.', 'success');
+        push('Demande envoyée — validez le paiement sur votre téléphone.', 'success');
       } else {
         setPendingPayment(null);
         push('Demande de recharge enregistrée — validation par un administrateur.', 'success');
@@ -190,6 +192,45 @@ export default function WalletPage() {
       setSyncing(null);
     }
   }
+
+  const pollDeposit = useCallback(
+    async (id: number) => {
+      try {
+        const result = await api.post<{ status: string; message?: string | null }>(
+          `/api/wallet/deposit/${id}/sync`,
+          {},
+        );
+        const status = String(result.status || 'pending');
+        setPendingPayment((current) =>
+          current && current.depositId === id
+            ? { ...current, status, message: result.message || current.message }
+            : current,
+        );
+        if (status === 'approved' || status === 'rejected') {
+          await load();
+          await refresh();
+          push(
+            status === 'approved'
+              ? 'Paiement confirmé — votre solde a été crédité.'
+              : result.message || 'Paiement non abouti — la demande a été annulée.',
+            status === 'approved' ? 'success' : 'error',
+          );
+        }
+      } catch {
+        // Silencieux : le suivi automatique retentera dans quelques secondes.
+      }
+    },
+    [load, refresh, push],
+  );
+
+  // Suivi automatique tant que le paiement est en attente — aucune redirection.
+  useEffect(() => {
+    if (!pendingPayment?.depositId || pendingPayment.status !== 'pending') return;
+    const id = window.setTimeout(() => {
+      void pollDeposit(pendingPayment.depositId as number);
+    }, 5000);
+    return () => window.clearTimeout(id);
+  }, [pendingPayment, pollDeposit]);
 
   async function submitWithdraw() {
     const amount = Number(withdrawForm.amount);
@@ -254,22 +295,91 @@ export default function WalletPage() {
       )}
 
       {pendingPayment && (
-        <Notice>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <strong>Recharge {pendingPayment.reference} en attente de paiement</strong>
-            <span>{pendingPayment.message}</span>
-            {pendingPayment.url && (
-              <a
-                href={pendingPayment.url}
-                target="_blank"
-                rel="noreferrer"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
-              >
-                Ouvrir la page de paiement AlphaPay <ExternalLink size={13} />
-              </a>
-            )}
+        <div className="pay-panel">
+          <div className="pay-head">
+            <span
+              className="pay-pulse"
+              style={
+                pendingPayment.status === 'pending'
+                  ? undefined
+                  : { background: pendingPayment.status === 'approved' ? '#00E5A0' : '#FF5C8A', animation: 'none' }
+              }
+            />
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <strong style={{ fontSize: 14 }}>
+                Recharge {money(pendingPayment.amount)} FCFA —{' '}
+                {pendingPayment.status === 'approved'
+                  ? 'payée'
+                  : pendingPayment.status === 'rejected'
+                    ? 'non aboutie'
+                    : 'en attente de validation'}
+              </strong>
+              <div className="list-sub" style={{ marginTop: 3 }}>
+                Réf. {pendingPayment.reference} · {METHOD_LABELS[pendingPayment.method] || pendingPayment.method}
+              </div>
+            </div>
           </div>
-        </Notice>
+
+          <div className="pay-steps">
+            <div className="pay-step is-done">
+              <span className="pay-step-dot">✓</span>
+              <span>
+                Demande créée — <b>{money(pendingPayment.amount)} FCFA</b>
+              </span>
+            </div>
+            <div
+              className={`pay-step ${
+                pendingPayment.status === 'pending'
+                  ? 'is-current'
+                  : pendingPayment.status === 'approved'
+                    ? 'is-done'
+                    : ''
+              }`}
+            >
+              <span className="pay-step-dot">{pendingPayment.status === 'pending' ? '2' : '✓'}</span>
+              <span>
+                Validation sur votre téléphone <b>({METHOD_LABELS[pendingPayment.method] || 'mobile money'})</b>
+              </span>
+            </div>
+            <div className={`pay-step ${pendingPayment.status === 'approved' ? 'is-done' : ''}`}>
+              <span className="pay-step-dot">{pendingPayment.status === 'approved' ? '✓' : '3'}</span>
+              <span>
+                Solde crédité — <b>{fcfa((wallet?.balance || 0) + (pendingPayment.status === 'approved' ? 0 : pendingPayment.amount))}</b>
+              </span>
+            </div>
+          </div>
+
+          <p className="list-sub" style={{ marginBottom: 12 }}>
+            {pendingPayment.message}
+          </p>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button
+              variant="cyan"
+              size="sm"
+              loading={syncing === `p${pendingPayment.depositId}`}
+              icon={<RefreshCw size={13} />}
+              onClick={() => {
+                if (!pendingPayment.depositId) {
+                  push('Cette recharge attend la validation d’un administrateur.', 'info');
+                  return;
+                }
+                setSyncing(`p${pendingPayment.depositId}`);
+                void pollDeposit(pendingPayment.depositId).finally(() => setSyncing(null));
+              }}
+            >
+              Vérifier maintenant
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setPendingPayment(null)}>
+              Masquer
+            </Button>
+          </div>
+
+          <p className="list-sub" style={{ marginTop: 10, marginBottom: 0, fontSize: 11 }}>
+            Le suivi se fait automatiquement ici, sans quitter la plateforme. Aucun paiement réel n’est encaissé sans
+            prestataire autorisé : en sandbox, les montants sont des crédits de test traçables.
+          </p>
+        </div>
       )}
 
       <section className="wallet-hero">
@@ -369,17 +479,6 @@ export default function WalletPage() {
                         >
                           Vérifier le paiement
                         </Button>
-                        {deposit.paymentUrl && (
-                          <a
-                            href={deposit.paymentUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="badge badge-cyan"
-                            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-                          >
-                            Page de paiement <ExternalLink size={11} />
-                          </a>
-                        )}
                       </div>
                     )}
                   </div>
