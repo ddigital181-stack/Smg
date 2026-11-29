@@ -4,13 +4,18 @@ import {
   Bell,
   Check,
   Coins,
+  Copy,
   Cpu,
+  CreditCard,
+  KeyRound,
   Landmark,
   Pencil,
   Percent,
+  PlugZap,
   Search,
   Settings2,
   ShieldCheck,
+  Trash2,
   TrendingUp,
   UserCog,
   Users,
@@ -159,7 +164,7 @@ type UserDetail = {
   payoutAccount: { holderName: string; method: string; walletNumber: string; phone: string } | null;
 };
 
-type Tab =
+type Tab = 'payments' |
   | 'overview'
   | 'users'
   | 'machines'
@@ -178,6 +183,7 @@ const TABS: { id: Tab; label: string; icon: typeof Users }[] = [
   { id: 'withdrawals', label: 'Retraits', icon: Coins },
   { id: 'transactions', label: 'Transactions', icon: Coins },
   { id: 'referrals', label: 'Parrainage', icon: TrendingUp },
+  { id: 'payments', label: 'Paiements AlphaPay', icon: CreditCard },
   { id: 'settings', label: 'VIP & commissions', icon: Settings2 },
   { id: 'notifications', label: 'Notifications', icon: Bell },
 ];
@@ -852,6 +858,8 @@ export default function Admin() {
         </Card>
       )}
 
+      {tab === 'payments' && <PaymentSettingsTab onError={setError} />}
+
       {tab === 'settings' && (
         <>
           {platformSettings === null ? (
@@ -1280,5 +1288,319 @@ function NotificationForm({ onSent, onError }: { onSent: () => Promise<void>; on
         </Button>
       </form>
     </Card>
+  );
+}
+
+type PaymentAdminConfig = {
+  provider: string;
+  mode: 'sandbox' | 'live' | 'simulated';
+  automated: boolean;
+  country: string;
+  currency: string;
+  baseUrl: string;
+  returnUrl: string;
+  apiKey: { configured: boolean; hint: string | null; source: string };
+  webhookSecret: { configured: boolean; hint: string | null; source: string };
+  networks: string[];
+  networkLabels: Record<string, string>;
+  webhookUrl: string | null;
+  updatedAt: string | null;
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  database: 'panneau admin',
+  environment: 'variables serveur',
+  disabled: 'désactivée',
+  none: 'non renseignée',
+};
+
+function modeLabel(mode: PaymentAdminConfig['mode']) {
+  if (mode === 'live') return 'Production';
+  if (mode === 'sandbox') return 'Sandbox (test)';
+  return 'Non configuré';
+}
+
+function PaymentSettingsTab({ onError }: { onError: (message: string) => void }) {
+  const { push } = useToast();
+  const [data, setData] = useState<PaymentAdminConfig | null>(null);
+  const [form, setForm] = useState({
+    apiKey: '',
+    webhookSecret: '',
+    baseUrl: '',
+    country: 'BF',
+    currency: 'XOF',
+    returnUrl: '',
+  });
+  const [busy, setBusy] = useState<string | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const apply = useCallback((next: PaymentAdminConfig) => {
+    setData(next);
+    setForm((current) => ({
+      ...current,
+      baseUrl: next.baseUrl,
+      country: next.country,
+      currency: next.currency,
+      returnUrl: next.returnUrl,
+    }));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .get<PaymentAdminConfig>('/api/admin/payments/config')
+      .then((next) => {
+        if (active) apply(next);
+      })
+      .catch((err) => {
+        if (active) onError(errorMessage(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [apply, onError]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy('save');
+    onError('');
+    setTest(null);
+    try {
+      const next = await api.patch<PaymentAdminConfig>('/api/admin/payments/config', {
+        apiKey: form.apiKey.trim() || undefined,
+        webhookSecret: form.webhookSecret.trim() || undefined,
+        baseUrl: form.baseUrl.trim(),
+        country: form.country.trim(),
+        currency: form.currency.trim(),
+        returnUrl: form.returnUrl.trim(),
+      });
+      apply(next);
+      setForm((current) => ({ ...current, apiKey: '', webhookSecret: '' }));
+      push('Configuration AlphaPay enregistrée.', 'success');
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function runTest() {
+    setBusy('test');
+    onError('');
+    setTest(null);
+    try {
+      const result = await api.post<{ ok: boolean; message: string }>('/api/admin/payments/test', {});
+      setTest({ ok: true, message: result.message });
+      push('Connexion AlphaPay vérifiée.', 'success');
+    } catch (err) {
+      setTest({ ok: false, message: errorMessage(err) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function disable() {
+    if (!window.confirm("Désactiver l'automatisation AlphaPay ? Les clés enregistrées seront effacées et les recharges/retraits repasseront en validation manuelle.")) {
+      return;
+    }
+    setBusy('clear');
+    onError('');
+    setTest(null);
+    try {
+      const next = await api.post<PaymentAdminConfig>('/api/admin/payments/config/clear', {});
+      apply(next);
+      setForm((current) => ({ ...current, apiKey: '', webhookSecret: '' }));
+      push('Automatisation AlphaPay désactivée.', 'success');
+    } catch (err) {
+      onError(errorMessage(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copyWebhook() {
+    if (!data?.webhookUrl) return;
+    try {
+      await navigator.clipboard.writeText(data.webhookUrl);
+      push("URL du webhook copiée.", 'success');
+    } catch {
+      onError("Impossible de copier automatiquement : sélectionnez l'URL manuellement.");
+    }
+  }
+
+  if (data === null) return <Spinner />;
+
+  return (
+    <>
+      <Card title="État de l'intégration AlphaPay" icon={<CreditCard size={15} />}>
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          <Badge tone={data.automated ? 'cyan' : 'orange'}>{data.automated ? 'Automatisé' : 'Non configuré'}</Badge>
+          <Badge tone="muted">{modeLabel(data.mode)}</Badge>
+          <Badge tone={data.webhookSecret.configured ? 'cyan' : 'muted'}>
+            Webhook {data.webhookSecret.configured ? 'signé' : 'absent'}
+          </Badge>
+          <Badge tone="muted">
+            {data.country} · {data.currency}
+          </Badge>
+        </div>
+        <div className="list" style={{ marginTop: 12 }}>
+          <div className="list-row">
+            <div className="list-main">
+              <div className="list-title">Clé API</div>
+              <div className="list-sub">
+                {data.apiKey.configured
+                  ? `${data.apiKey.hint} · source : ${SOURCE_LABELS[data.apiKey.source] || data.apiKey.source}`
+                  : 'Aucune clé enregistrée — les recharges et retraits restent validés manuellement par un administrateur.'}
+              </div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="list-main">
+              <div className="list-title">Adresse de l'API</div>
+              <div className="list-sub" style={{ wordBreak: 'break-all' }}>
+                {data.baseUrl}
+              </div>
+            </div>
+          </div>
+          <div className="list-row">
+            <div className="list-main">
+              <div className="list-title">Réseaux mobile money</div>
+              <div className="list-sub">
+                {data.networks.map((code) => data.networkLabels[code] || code).join(' · ')}
+              </div>
+            </div>
+          </div>
+          {data.updatedAt && (
+            <div className="list-row">
+              <div className="list-main">
+                <div className="list-title">Dernière modification</div>
+                <div className="list-sub">{formatDate(data.updatedAt)}</div>
+              </div>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      <Card title="Clés et paramètres" icon={<KeyRound size={15} />}>
+        <form className="stack-sm" onSubmit={submit}>
+          <Field label={data.apiKey.configured ? `Clé API (actuelle : ${data.apiKey.hint})` : 'Clé API AlphaPay'}>
+            <Input
+              type="password"
+              autoComplete="off"
+              value={form.apiKey}
+              onChange={(e) => setForm({ ...form, apiKey: e.target.value })}
+              placeholder="sk_test_... ou sk_live_..."
+            />
+          </Field>
+          <Field
+            label={
+              data.webhookSecret.configured
+                ? `Secret webhook (actuel : ${data.webhookSecret.hint})`
+                : 'Secret webhook'
+            }
+          >
+            <Input
+              type="password"
+              autoComplete="off"
+              value={form.webhookSecret}
+              onChange={(e) => setForm({ ...form, webhookSecret: e.target.value })}
+              placeholder="Secret de signature fourni par AlphaPay"
+            />
+          </Field>
+          <div className="filters">
+            <Field label="URL de base de l'API">
+              <Input
+                value={form.baseUrl}
+                onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
+                placeholder="https://api.alphapay.me/api/v1"
+              />
+            </Field>
+            <Field label="Pays">
+              <Input
+                value={form.country}
+                onChange={(e) => setForm({ ...form, country: e.target.value.toUpperCase() })}
+                maxLength={2}
+                placeholder="BF"
+              />
+            </Field>
+            <Field label="Devise">
+              <Input
+                value={form.currency}
+                onChange={(e) => setForm({ ...form, currency: e.target.value.toUpperCase() })}
+                maxLength={3}
+                placeholder="XOF"
+              />
+            </Field>
+          </div>
+          <Field label="URL de retour après paiement (optionnel)">
+            <Input
+              value={form.returnUrl}
+              onChange={(e) => setForm({ ...form, returnUrl: e.target.value })}
+              placeholder="https://votre-domaine/portefeuille"
+            />
+          </Field>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <Button type="submit" variant="cyan" loading={busy === 'save'} icon={<Check size={15} />}>
+              Enregistrer
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              loading={busy === 'test'}
+              icon={<PlugZap size={15} />}
+              onClick={() => void runTest()}
+            >
+              Tester la connexion
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              loading={busy === 'clear'}
+              icon={<Trash2 size={15} />}
+              onClick={() => void disable()}
+            >
+              Désactiver
+            </Button>
+          </div>
+          {test && <Notice tone={test.ok ? 'info' : 'warning'}>{test.message}</Notice>}
+        </form>
+      </Card>
+
+      <Card title="Webhook de confirmation" icon={<PlugZap size={15} />}>
+        <p className="page-sub" style={{ marginTop: 0 }}>
+          Collez cette URL dans votre tableau de bord AlphaPay (section Webhooks) pour que les recharges et les
+          retraits soient confirmés automatiquement, sans intervention manuelle.
+        </p>
+        <div className="list-row">
+          <div className="list-main">
+            <div className="list-title" style={{ wordBreak: 'break-all' }}>
+              {data.webhookUrl || 'URL indisponible'}
+            </div>
+            <div className="list-sub">
+              {data.webhookSecret.configured
+                ? 'Secret de signature configuré : les notifications sont vérifiées.'
+                : 'Secret manquant : les notifications seront refusées jusqu’à son enregistrement.'}
+            </div>
+          </div>
+        </div>
+        <div className="row" style={{ flexWrap: 'wrap', marginTop: 12 }}>
+          <Button
+            type="button"
+            variant="cyan"
+            icon={<Copy size={15} />}
+            disabled={!data.webhookUrl}
+            onClick={() => void copyWebhook()}
+          >
+            Copier l'URL
+          </Button>
+        </div>
+      </Card>
+
+      <Notice tone="info">
+        Les clés sont stockées côté serveur et ne sont jamais renvoyées en clair à l'interface. Le mode sandbox ou
+        production est déduit du préfixe (sk_test_ / sk_live_). Sans clé enregistrée, la plateforme continue de
+        fonctionner en mode manuel clairement signalé aux membres.
+      </Notice>
+    </>
   );
 }

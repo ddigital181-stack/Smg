@@ -13,6 +13,13 @@ import {
   run,
   setSetting,
 } from '../db.mjs';
+import {
+  PaymentConfigError,
+  adminPaymentConfig,
+  clearPaymentConfig,
+  savePaymentConfig,
+} from '../payments/config.mjs';
+import { PaymentProviderError, testConnection } from '../payments/alphapay.mjs';
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -512,6 +519,52 @@ router.patch('/settings', (req, res) => {
     setSetting('team_levels', JSON.stringify(rates));
   }
   res.json({ ok: true, vipTiers: getVipTiers(), teamLevels: getTeamLevels() });
+});
+
+/* ------------------------------------------------------------------ */
+/* Configuration AlphaPay (paiements automatiques)                    */
+/* ------------------------------------------------------------------ */
+
+function withWebhookUrl(req, config) {
+  const proto = String(req.get('x-forwarded-proto') || req.protocol || 'https')
+    .split(',')[0]
+    .trim();
+  const host = req.get('host');
+  return { ...config, webhookUrl: host ? `${proto}://${host}/api/payments/webhook` : null };
+}
+
+router.get('/payments/config', (req, res) => {
+  res.json(withWebhookUrl(req, adminPaymentConfig()));
+});
+
+router.patch('/payments/config', (req, res) => {
+  try {
+    savePaymentConfig(req.body || {});
+  } catch (error) {
+    if (error instanceof PaymentConfigError) {
+      throw new ApiError(400, error.message, error.code);
+    }
+    throw error;
+  }
+  res.json(withWebhookUrl(req, adminPaymentConfig()));
+});
+
+router.post('/payments/config/clear', (req, res) => {
+  res.json(withWebhookUrl(req, clearPaymentConfig()));
+});
+
+router.post('/payments/test', async (req, res) => {
+  try {
+    const result = await testConnection();
+    res.json(result);
+  } catch (error) {
+    if (error instanceof PaymentProviderError) {
+      const status = error.code === 'NOT_CONFIGURED' ? 503 : 502;
+      res.status(status).json({ error: error.message, code: error.code });
+      return;
+    }
+    throw error;
+  }
 });
 
 export default router;
