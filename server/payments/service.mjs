@@ -305,6 +305,7 @@ export function paymentSummary() {
     country: config.country,
     currency: config.currency,
     methods: automatedMethods(),
+    automatedMethods: automatedMethods(),
     webhookConfigured: Boolean(config.webhookSecret),
   };
 }
