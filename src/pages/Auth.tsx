@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, LogIn, UserPlus } from 'lucide-react';
-import { Button, Field, Input, Notice } from '../components/ui';
+import { Button, Field, Input, Notice, Select } from '../components/ui';
+import { COUNTRIES, DEFAULT_COUNTRY } from '../lib/countries';
 import { useAuth } from '../context/AuthContext';
 import { errorMessage } from '../lib/api';
 
@@ -100,6 +101,7 @@ export function Register() {
   const [params] = useSearchParams();
   const [form, setForm] = useState({
     fullName: '',
+    country: DEFAULT_COUNTRY,
     phone: '',
     password: '',
     confirmPassword: '',
@@ -137,6 +139,7 @@ export function Register() {
     try {
       await register({
         fullName: form.fullName.trim(),
+        country: form.country,
         phone: form.phone,
         password: form.password,
         confirmPassword: form.confirmPassword,
@@ -161,6 +164,15 @@ export function Register() {
             onChange={(event) => update('fullName', event.target.value)}
             required
           />
+        </Field>
+        <Field label="Pays" hint="Le pays détermine les réseaux mobile money disponibles.">
+          <Select value={form.country} onChange={(event) => update('country', event.target.value)} required>
+            {COUNTRIES.map((country) => (
+              <option key={country.code} value={country.code}>
+                {country.name}
+              </option>
+            ))}
+          </Select>
         </Field>
         <Field label="Numéro de téléphone">
           <Input

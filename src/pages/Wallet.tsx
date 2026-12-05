@@ -6,10 +6,12 @@ import {
   BatteryCharging,
   Building2,
   CheckCircle2,
+  Coins,
   CreditCard,
   Landmark,
   RefreshCw,
   ShieldCheck,
+  TrendingUp,
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { Badge, Button, Card, Empty, Field, Input, Modal, Notice, Select, Spinner, StatCard } from '../components/ui';
@@ -382,45 +384,68 @@ export default function WalletPage() {
         </div>
       )}
 
-      <section className="wallet-hero">
-        <div className="wallet-hero-top">
-          <span className="badge badge-cyan">
-            <WalletIcon size={12} /> Solde disponible
+      <section className="wallet-balance-card" aria-labelledby="wallet-balance-title">
+        <div className="wallet-balance-head">
+          <span className="wallet-balance-label" id="wallet-balance-title">
+            Solde disponible
           </span>
-          {wallet && wallet.energy > 0 && (
-            <span className="badge">
-              <BatteryCharging size={12} /> Énergie {wallet.energy}
-            </span>
-          )}
+          <span className="wallet-balance-icon" aria-hidden="true">
+            <WalletIcon size={21} />
+          </span>
         </div>
-        <div className="wallet-hero-value">{fcfa(wallet?.balance)}</div>
-        <div className="wallet-hero-grid">
-          <div>
-            <span>Total rechargé</span>
-            <b>{fcfa(wallet?.totalDeposited)}</b>
-          </div>
-          <div>
-            <span>Total retiré</span>
-            <b>{fcfa(wallet?.totalWithdrawn)}</b>
-          </div>
-          <div>
-            <span>Revenus du jour</span>
-            <b>{fcfa(wallet?.todayEarnings)}</b>
-          </div>
-          <div>
-            <span>Revenus cumulés</span>
-            <b>{fcfa(wallet?.totalEarnings)}</b>
-          </div>
+        <div className="wallet-balance-amount">
+          {money(wallet?.balance ?? 0)}
+          <span className="wallet-balance-currency">FCFA</span>
         </div>
-        <div className="hero-actions">
-          <button type="button" className="btn btn-cyan" onClick={() => setDepositOpen(true)}>
-            <ArrowDownToLine size={16} /> RECHARGER
-          </button>
-          <button type="button" className="btn btn-orange" onClick={() => setWithdrawOpen(true)}>
-            <ArrowUpFromLine size={16} /> RETRAIT
-          </button>
+        <div className="wallet-balance-foot">
+          <span className="wallet-chip">
+            <BatteryCharging size={13} /> Énergie {wallet?.energy ?? 0}
+          </span>
+          <span className="wallet-chip">
+            <ShieldCheck size={13} /> Mouvements vérifiés côté serveur
+          </span>
         </div>
       </section>
+
+      <div className="wallet-stat-grid">
+        <article className="wallet-stat-card">
+          <span className="wallet-stat-icon" aria-hidden="true">
+            <ArrowDownToLine size={16} />
+          </span>
+          <span className="wallet-stat-label">Total rechargé</span>
+          <b className="wallet-stat-value">{fcfa(wallet?.totalDeposited)}</b>
+        </article>
+        <article className="wallet-stat-card">
+          <span className="wallet-stat-icon" aria-hidden="true">
+            <ArrowUpFromLine size={16} />
+          </span>
+          <span className="wallet-stat-label">Total retiré</span>
+          <b className="wallet-stat-value">{fcfa(wallet?.totalWithdrawn)}</b>
+        </article>
+        <article className="wallet-stat-card">
+          <span className="wallet-stat-icon" aria-hidden="true">
+            <TrendingUp size={16} />
+          </span>
+          <span className="wallet-stat-label">Revenus du jour</span>
+          <b className="wallet-stat-value">{fcfa(wallet?.todayEarnings)}</b>
+        </article>
+        <article className="wallet-stat-card">
+          <span className="wallet-stat-icon" aria-hidden="true">
+            <Coins size={16} />
+          </span>
+          <span className="wallet-stat-label">Revenus cumulés</span>
+          <b className="wallet-stat-value">{fcfa(wallet?.totalEarnings)}</b>
+        </article>
+      </div>
+
+      <div className="wallet-actions">
+        <button type="button" className="btn btn-cyan wallet-action-btn" onClick={() => setDepositOpen(true)}>
+          <ArrowDownToLine size={16} /> RECHARGER
+        </button>
+        <button type="button" className="btn btn-orange wallet-action-btn" onClick={() => setWithdrawOpen(true)}>
+          <ArrowUpFromLine size={16} /> RETRAIT
+        </button>
+      </div>
 
       <div className="stat-grid">
         <StatCard label="Recharges validées" value={String(data?.deposits.filter((item) => item.status === 'approved').length || 0)} sub={`${data?.deposits.length || 0} demande(s)`} icon={<ArrowDownToLine size={13} />} />
