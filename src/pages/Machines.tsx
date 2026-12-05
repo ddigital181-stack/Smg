@@ -104,20 +104,35 @@ export default function Machines() {
         </Button>
       </div>
 
-      <div className="wallet-strip">
-        <div>
-          <div className="wallet-strip-label">Solde disponible</div>
-          <div className="wallet-strip-value">{fcfa(wallet?.balance)}</div>
-        </div>
-        <div className="wallet-strip-meta">
-          <span>
-            <Cpu size={13} /> {activeCount} active(s)
+      <section className="balance-card balance-card-compact" aria-label="Solde disponible">
+        <div className="balance-aura" aria-hidden="true" />
+        <div className="balance-head">
+          <span className="balance-label">
+            <Wallet size={13} /> Solde disponible
           </span>
-          <span>
-            <Package size={13} /> {mine.length} au total
+          <span className="balance-status">
+            <span className="balance-dot" /> FCFA
           </span>
         </div>
-      </div>
+        <div className="balance-amount">
+          <span className="balance-number">{money(wallet?.balance ?? 0)}</span>
+          <span className="balance-currency">FCFA</span>
+        </div>
+        <div className="balance-metrics">
+          <div className="balance-metric">
+            <span className="balance-metric-label">
+              <Cpu size={12} /> Machines actives
+            </span>
+            <span className="balance-metric-value">{activeCount}</span>
+          </div>
+          <div className="balance-metric">
+            <span className="balance-metric-label">
+              <Package size={12} /> Machines au total
+            </span>
+            <span className="balance-metric-value">{mine.length}</span>
+          </div>
+        </div>
+      </section>
 
       {error && <Notice>{error}</Notice>}
 
@@ -133,47 +148,51 @@ export default function Machines() {
             <article key={machine.id} className="machine-card" style={{ ['--accent' as string]: machine.accent }}>
               <div className="machine-visual">
                 <MachineArt variant={machine.icon} accent={machine.accent} />
-                <span className="machine-code">{machine.code}</span>
                 <div className="machine-glow" />
+                <span className="machine-code">{machine.code}</span>
+                <span className="machine-tier-chip">Niveau {machine.tier}</span>
               </div>
               <div className="machine-body">
-                <div className="row-between">
-                  <div>
-                    <div className="machine-name">{machine.name}</div>
-                    <div className="machine-tier">Niveau {machine.tier} · {machine.cycleDays} jours</div>
-                  </div>
-                  <Badge tone="cyan">{machine.yieldPercent}%</Badge>
+                <div className="machine-head">
+                  <h3 className="machine-name">{machine.name}</h3>
+                  <span className="machine-yield">
+                    <TrendingUp size={12} /> {machine.yieldPercent}%
+                  </span>
                 </div>
 
-                <div className="machine-price">{fcfa(machine.price)}</div>
+                <div className="machine-price-row">
+                  <span className="machine-price">{money(machine.price)}</span>
+                  <span className="machine-price-unit">FCFA</span>
+                </div>
 
-                <dl className="machine-specs">
-                  <div>
-                    <dt>Revenu / jour</dt>
-                    <dd>{fcfa(machine.dailyIncome)}</dd>
+                <div className="machine-specs">
+                  <div className="machine-spec">
+                    <span className="machine-spec-label">Revenu / jour</span>
+                    <span className="machine-spec-value">{fcfa(machine.dailyIncome)}</span>
                   </div>
-                  <div>
-                    <dt>Revenu total</dt>
-                    <dd>{fcfa(machine.totalReturn)}</dd>
+                  <div className="machine-spec">
+                    <span className="machine-spec-label">Revenu total</span>
+                    <span className="machine-spec-value">{fcfa(machine.totalReturn)}</span>
                   </div>
-                  <div>
-                    <dt>Cycle</dt>
-                    <dd>{machine.cycleDays} j</dd>
+                  <div className="machine-spec">
+                    <span className="machine-spec-label">Durée du cycle</span>
+                    <span className="machine-spec-value">{machine.cycleDays} jours</span>
                   </div>
-                  <div>
-                    <dt>Rendement</dt>
-                    <dd>{machine.yieldPercent}%</dd>
+                  <div className="machine-spec">
+                    <span className="machine-spec-label">Rendement</span>
+                    <span className="machine-spec-value">{machine.yieldPercent}%</span>
                   </div>
-                </dl>
+                </div>
 
-                <Button
-                  variant={affordable ? 'cyan' : 'ghost'}
-                  block
+                <button
+                  type="button"
+                  className={affordable ? 'machine-buy' : 'machine-buy machine-buy-muted'}
                   onClick={() => openPurchase(machine)}
-                  icon={<Sparkles size={15} />}
                 >
-                  Acheter
-                </Button>
+                  <Sparkles size={15} />
+                  <span>Acheter</span>
+                  <ArrowRight size={15} />
+                </button>
                 {!affordable && (
                   <div className="machine-hint">Solde insuffisant — rechargez votre portefeuille.</div>
                 )}
