@@ -17,7 +17,8 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
-import { Badge, Progress, Spinner, StatCard } from '../components/ui';
+import { Badge, Progress, Spinner } from '../components/ui';
+import { countryName } from '../lib/countries';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { fcfa, initials, money } from '../lib/format';
@@ -98,58 +99,103 @@ export default function Me() {
 
   return (
     <div className="stack me-page">
-      <section className="profile-hero">
-        <div className="profile-top">
+      <section className="me-profile" aria-labelledby="me-profile-name">
+        <div className="me-profile-top">
           <div className="avatar avatar-lg">{initials(user.fullName)}</div>
-          <div style={{ minWidth: 0 }}>
-            <div className="hero-name">{user.fullName}</div>
-            <div className="hero-meta">
-              <span>{user.publicId}</span>
+          <div className="me-profile-identity">
+            <h1 className="me-profile-name" id="me-profile-name">
+              {user.fullName}
+            </h1>
+            <div className="me-profile-badges">
+              <span className="me-id-chip">{user.publicId}</span>
               <Badge tone="vip">{vip.label}</Badge>
               {user.role === 'admin' && <Badge tone="cyan">Administrateur</Badge>}
             </div>
+            <p className="me-profile-country">{countryName(user.country)}</p>
           </div>
         </div>
 
-        <div className="profile-grid">
-          <div>
-            <span>Niveau VIP</span>
-            <b>{vip.label}</b>
+        <div className="me-profile-grid">
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Sparkles size={12} /> Niveau VIP
+            </span>
+            <b className="me-mini-value">{vip.label}</b>
           </div>
-          <div>
-            <span>Niveau de parrainage</span>
-            <b>{stats.vipMembers > 0 ? 'Actif' : 'Débutant'}</b>
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Users size={12} /> Parrainage
+            </span>
+            <b className="me-mini-value">{stats.vipMembers > 0 ? 'Actif' : 'Débutant'}</b>
           </div>
-          <div>
-            <span>Parrainages</span>
-            <b>{stats.teamSize}</b>
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Layers size={12} /> Parrainages
+            </span>
+            <b className="me-mini-value">{stats.teamSize}</b>
           </div>
-          <div>
-            <span>Solde</span>
-            <b>{fcfa(wallet.balance)}</b>
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Wallet size={12} /> Solde disponible
+            </span>
+            <b className="me-mini-value">{fcfa(wallet.balance)}</b>
           </div>
         </div>
 
-        <div style={{ marginTop: 14 }}>
-          <div className="row-between" style={{ marginBottom: 6 }}>
-            <span className="muted small">Progression vers {vip.nextLabel || 'le niveau maximum'}</span>
-            <span className="muted small">{vip.progress}%</span>
+        <div className="me-vip-block">
+          <div className="me-vip-head">
+            <span className="me-vip-title">Progression VIP</span>
+            <span className="me-vip-percent">{vip.progress}%</span>
+          </div>
+          <div className="me-vip-levels">
+            <div className="me-vip-level">
+              <span>Niveau actuel</span>
+              <b>{vip.label}</b>
+            </div>
+            <div className="me-vip-level">
+              <span>Niveau suivant</span>
+              <b>{vip.nextLabel || 'Maximum'}</b>
+            </div>
           </div>
           <Progress value={vip.progress} />
-          <div className="muted small" style={{ marginTop: 6 }}>
+          <p className="me-vip-note">
             {vip.nextMin
               ? `Encore ${money(vip.remaining)} FCFA d'achats pour atteindre ${vip.nextLabel}.`
               : 'Vous êtes au niveau VIP le plus élevé.'}
+          </p>
+        </div>
+
+        <div className="me-stats-grid">
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Sparkles size={12} /> Machines actives
+            </span>
+            <b className="me-mini-value">{stats.activeMachines}</b>
+            <span className="me-mini-sub">{stats.totalMachines} au total</span>
+          </div>
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Users size={12} /> Membres d'équipe
+            </span>
+            <b className="me-mini-value">{stats.teamSize}</b>
+            <span className="me-mini-sub">{stats.vipMembers} VIP</span>
+          </div>
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Layers size={12} /> Revenus d'équipe
+            </span>
+            <b className="me-mini-value">{fcfa(stats.teamEarnings)}</b>
+            <span className="me-mini-sub">Commissions simulées</span>
+          </div>
+          <div className="me-mini-card">
+            <span className="me-mini-label">
+              <Bell size={12} /> Notifications
+            </span>
+            <b className="me-mini-value">{stats.unreadNotifications}</b>
+            <span className="me-mini-sub">Non lues</span>
           </div>
         </div>
       </section>
-
-      <div className="stat-grid">
-        <StatCard label="Machines actives" value={String(stats.activeMachines)} icon={<Sparkles size={13} />} sub={`${stats.totalMachines} au total`} />
-        <StatCard label="Membres d'équipe" value={String(stats.teamSize)} icon={<Layers size={13} />} sub={`${stats.vipMembers} VIP`} />
-        <StatCard label="Revenus équipe" value={fcfa(stats.teamEarnings)} icon={<Users size={13} />} sub="Commissions simulées" />
-        <StatCard label="Notifications" value={String(stats.unreadNotifications)} icon={<Bell size={13} />} sub="Non lues" />
-      </div>
 
       {/* ---------- CARTE 1 : code de parrainage ---------- */}
       <section className="me-panel me-ref-panel" aria-labelledby="me-ref-title">
