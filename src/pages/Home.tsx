@@ -49,25 +49,52 @@ export default function Home() {
           </button>
         </div>
 
-        <div className="hero-balance">
-          <div className="hero-balance-label">Solde disponible</div>
-          <div className="hero-balance-value">{fcfa(wallet.balance)}</div>
-          <div className="hero-meta" style={{ marginTop: 6 }}>
-            <span>Revenus du jour : {fcfa(wallet.todayEarnings)}</span>
-            <span>·</span>
-            <span>{stats.activeMachines} machine(s) active(s)</span>
+      </section>
+
+      <section className="balance-card" aria-label="Solde disponible">
+        <div className="balance-aura" aria-hidden="true" />
+        <div className="balance-head">
+          <span className="balance-label">
+            <Wallet size={13} /> Solde disponible
+          </span>
+          <span className="balance-status">
+            <span className="balance-dot" /> FCFA
+          </span>
+        </div>
+
+        <div className="balance-amount">
+          <span className="balance-number">{money(wallet.balance)}</span>
+          <span className="balance-currency">FCFA</span>
+        </div>
+
+        <div className="balance-today">
+          Revenus du jour <b>{fcfa(wallet.todayEarnings)}</b>
+        </div>
+
+        <div className="balance-metrics">
+          <div className="balance-metric">
+            <span className="balance-metric-label">Machines actives</span>
+            <span className="balance-metric-value">{stats.activeMachines}</span>
+          </div>
+          <div className="balance-metric">
+            <span className="balance-metric-label">Machines au total</span>
+            <span className="balance-metric-value">{stats.totalMachines}</span>
           </div>
         </div>
 
-        <div className="hero-actions">
+        <div className="balance-actions">
           <button type="button" className="btn btn-cyan" onClick={() => navigate('/portefeuille?action=deposit')}>
             <ArrowDownToLine size={16} /> Recharger
           </button>
           <button type="button" className="btn btn-orange" onClick={() => navigate('/portefeuille?action=withdraw')}>
             <ArrowUpFromLine size={16} /> Retrait
           </button>
-          <button type="button" className="btn btn-ghost" onClick={() => navigate('/machines')}>
-            <Cpu size={16} /> Machines
+          <button
+            type="button"
+            className="btn btn-ghost balance-wide"
+            onClick={() => navigate('/machines')}
+          >
+            <Cpu size={16} /> Voir les machines
           </button>
         </div>
       </section>
